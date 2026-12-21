@@ -8,8 +8,8 @@ PRODUCTVERSION 0,1,0,0
   {
     BLOCK "040904B0"
     {
-      VALUE "ProductName", "Rusty Teams"
-      VALUE "FileDescription", "Rusty Teams"
+      VALUE "ProductName", "Saparya Teams"
+      VALUE "FileDescription", "Saparya Teams"
       VALUE "FileVersion", "0.1.0.0"
       VALUE "ProductVersion", "0.1.0.0"
     }
