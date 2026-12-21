@@ -67,7 +67,7 @@ fn account_pill(account: SharedString) -> Div {
     let color = app_base::accounts_registry::load()
         .accounts
         .iter()
-        .find(|entry| entry.matches(store::account::process().name()))
+        .find(|entry| entry.display_name == account.as_ref())
         .map(|entry| hsla_from_hex(entry.color))
         .unwrap_or_else(theme::accent_text);
     title_pill(account, color).debug_selector(|| "shell/title-bar/account-pill".into())

@@ -439,6 +439,7 @@ pub struct MainRoot {
     shells: Vec<(Entity<AppState>, Entity<AppShell>)>,
     shown: Entity<AppShell>,
     _subscription: Subscription,
+    _accounts_subscription: Option<Subscription>,
 }
 
 impl MainRoot {
@@ -452,13 +453,49 @@ impl MainRoot {
         let state = orgs.read(cx).shown().clone();
         let shell = cx.new(|cx| AppShell::new(state.clone(), open_target, startup, window, cx));
         orgs.update(cx, |orgs, cx| orgs.follow_call(cx));
+        let accounts_subscription = crate::loaded_accounts::handle(cx)
+            .map(|accounts| cx.subscribe_in(&accounts, window, Self::on_accounts_event));
         let root = MainRoot {
             shells: vec![(state, shell.clone())],
             shown: shell,
             _subscription: cx.subscribe_in(&orgs, window, Self::on_orgs_event),
+            _accounts_subscription: accounts_subscription,
         };
         root.claim_close(window, cx);
         root
+    }
+
+    fn on_accounts_event(
+        &mut self,
+        _: &Entity<crate::loaded_accounts::LoadedAccounts>,
+        event: &crate::loaded_accounts::LoadedAccountsEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let crate::loaded_accounts::LoadedAccountsEvent::Shown(state) = event;
+        let state = state.clone();
+        let known = self
+            .shells
+            .iter()
+            .find(|(known, _)| *known == state)
+            .map(|(_, shell)| shell.clone());
+        let shell = match known {
+            Some(shell) => {
+                shell.update(cx, |shell, cx| {
+                    shell.take_focus(window, cx);
+                });
+                shell
+            }
+            None => {
+                let shell =
+                    cx.new(|cx| AppShell::new(state.clone(), None, Startup::default(), window, cx));
+                self.shells.push((state, shell.clone()));
+                self.claim_close(window, cx);
+                shell
+            }
+        };
+        self.shown = shell;
+        cx.notify();
     }
 
     fn on_orgs_event(

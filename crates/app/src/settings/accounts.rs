@@ -86,9 +86,9 @@ impl AccountsView {
         let mut reg = accounts_registry::load();
         if let Ok(entry) = reg.add_account(&name) {
             if accounts_registry::save(&reg).is_ok() {
-                let _ = accounts_registry::launch(entry.id.as_deref());
                 self.new_account_input
                     .update(cx, |state, cx| state.set_value("", window, cx));
+                crate::loaded_accounts::switch(entry.id, cx);
                 self.app.update(cx, |_, cx| cx.notify());
             }
         }
@@ -170,9 +170,9 @@ impl AccountsView {
             let launch_id = entry.id.clone();
             controls = controls.child(
                 Button::new(SharedString::from(format!("settings-account-open-{index}")))
-                    .label("Open")
-                    .on_click(move |_, _, _| {
-                        let _ = accounts_registry::launch(launch_id.as_deref());
+                    .label("Switch")
+                    .on_click(move |_, _, cx| {
+                        crate::loaded_accounts::switch(launch_id.clone(), cx);
                     }),
             );
             if let Some(remove_id) = entry.id.clone() {
@@ -201,12 +201,12 @@ impl AccountsView {
 impl Render for AccountsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let registry = accounts_registry::load();
-        let current_id = store::account::process().name();
+        let current_id = self.app.read(cx).account.name().map(str::to_owned);
         let rows: Vec<AnyElement> = registry
             .accounts
             .into_iter()
             .enumerate()
-            .map(|(index, entry)| self.render_row(index, entry, current_id, cx))
+            .map(|(index, entry)| self.render_row(index, entry, current_id.as_deref(), cx))
             .collect();
 
         let add_controls = h_flex()
@@ -225,7 +225,7 @@ impl Render for AccountsView {
             .children(rows)
             .child(control_row(
                 "Add Microsoft account",
-                "Opens a separate isolated window and saves it to your shared account list.",
+                "Switches this window to sign in and saves the account to your shared list.",
                 add_controls,
             ))
     }

@@ -24,6 +24,7 @@ mod linux_install;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_park;
 mod linux_update;
+mod loaded_accounts;
 mod loaded_orgs;
 #[cfg(any(target_os = "macos", test))]
 mod mac_terminate;
@@ -365,12 +366,18 @@ fn main() {
             cx.on_app_quit(move |cx| {
                 // The process ends after this: a call report still waiting for its
                 // diagnostics or for the writer task is written now, or it is lost.
-                let states = loaded_orgs::handle(cx)
+                let mut states = loaded_orgs::handle(cx)
                     .map(|orgs| orgs.read(cx).states())
                     .unwrap_or_default();
+                for state in loaded_accounts::all_states(cx) {
+                    if !states.contains(&state) {
+                        states.push(state);
+                    }
+                }
                 for state in states {
                     state.update(cx, |state, _| state.write_call_reports_on_quit());
                 }
+                loaded_accounts::unregister_all_on_exit(ENDPOINT_UNREGISTER_TIMEOUT, cx);
                 // On macOS `run` never returns (NSApp terminates the process), so the
                 // cleanup after it never runs. Stop the managed Chrome here instead.
                 #[cfg(target_os = "macos")]
@@ -418,6 +425,18 @@ fn main() {
             cx.set_global(views::shell::UserActive(user_activity::track(
                 user_input.clone(),
             )));
+            let initial_account_id = state
+                .read(cx)
+                .account
+                .name()
+                .map(str::to_owned);
+            loaded_accounts::install(
+                initial_account_id,
+                state.clone(),
+                user_input.clone(),
+                arguments.demo,
+                cx,
+            );
             views::shell::install_globals(&state, user_input, cx);
             #[cfg(target_os = "macos")]
             mac_terminate::attach(&state, cx);

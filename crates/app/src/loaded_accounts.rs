@@ -1,0 +1,185 @@
+//! Multiple Microsoft accounts hosted inside the **single** main window.
+//!
+//! Mirrors [`crate::loaded_orgs`]: each account keeps its own isolated [`AccountSession`],
+//! `store::Store`, WebView2 profile, and `Entity<AppState>`. Switching swaps the shown
+//! `AppShell` in place while previously opened accounts stay connected and syncing behind it.
+
+use std::sync::Arc;
+
+use app_base::presence_link;
+use app_base::user_activity;
+use gpui_kit::*;
+use store::account::Account;
+
+use crate::Arguments;
+use crate::account_session::AccountSession;
+use crate::app_state::{AppEvent, AppHandle, AppState};
+
+pub enum LoadedAccountsEvent {
+    Shown(Entity<AppState>),
+}
+
+impl EventEmitter<LoadedAccountsEvent> for LoadedAccounts {}
+
+pub struct LoadedAccounts {
+    user_input: Arc<user_activity::UserInput>,
+    demo: bool,
+    accounts: Vec<(Option<String>, Entity<AppState>)>,
+    shown_id: Option<String>,
+    shown: Entity<AppState>,
+    presences: Vec<presence_link::Unregister>,
+}
+
+struct LoadedAccountsHandle(Entity<LoadedAccounts>);
+
+impl Global for LoadedAccountsHandle {}
+
+pub fn install(
+    initial_id: Option<String>,
+    initial_state: Entity<AppState>,
+    user_input: Arc<user_activity::UserInput>,
+    demo: bool,
+    cx: &mut App,
+) -> Entity<LoadedAccounts> {
+    let entity = cx.new(|_| LoadedAccounts {
+        user_input,
+        demo,
+        accounts: vec![(initial_id.clone(), initial_state.clone())],
+        shown_id: initial_id,
+        shown: initial_state,
+        presences: Vec::new(),
+    });
+    cx.set_global(LoadedAccountsHandle(entity.clone()));
+    entity
+}
+
+pub fn handle(cx: &App) -> Option<Entity<LoadedAccounts>> {
+    cx.try_global::<LoadedAccountsHandle>()
+        .map(|handle| handle.0.clone())
+}
+
+/// Switches the active account **inside the same window**. Opens and starts its isolated
+/// `AccountSession` on first switch, then keeps it syncing in the background.
+pub fn switch(id: Option<String>, cx: &mut App) {
+    let Some(accounts) = handle(cx) else {
+        return;
+    };
+    accounts.update(cx, |accounts, cx| accounts.show(id, cx));
+}
+
+/// Returns the account ID currently shown in the main window (if `LoadedAccounts` is active).
+pub fn shown_id(cx: &App) -> Option<String> {
+    handle(cx).and_then(|accounts| accounts.read(cx).shown_id.clone())
+}
+
+/// Every loaded account's `AppState` (used on quit to flush call reports).
+pub fn all_states(cx: &App) -> Vec<Entity<AppState>> {
+    handle(cx)
+        .map(|accounts| {
+            accounts
+                .read(cx)
+                .accounts
+                .iter()
+                .map(|(_, state)| state.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Unregisters presence endpoints for all accounts loaded inside this process.
+pub fn unregister_all_on_exit(timeout: std::time::Duration, cx: &App) {
+    if let Some(accounts) = handle(cx) {
+        for presence in &accounts.read(cx).presences {
+            presence.on_exit(timeout);
+        }
+    }
+}
+
+impl LoadedAccounts {
+    pub fn show(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if self.shown_id == id {
+            return;
+        }
+        let target = match self
+            .accounts
+            .iter()
+            .find(|(known_id, _)| *known_id == id)
+            .map(|(_, state)| state.clone())
+        {
+            Some(existing) => existing,
+            None => match self.open_account(id.clone(), cx) {
+                Some(created) => created,
+                None => return,
+            },
+        };
+
+        let previous = std::mem::replace(&mut self.shown, target.clone());
+        self.shown_id = id;
+
+        previous.update(cx, |state, cx| {
+            state.set_shown(false);
+            cx.notify();
+        });
+        target.update(cx, |state, cx| {
+            state.set_shown(true);
+            cx.emit(AppEvent::Status);
+            cx.notify();
+        });
+        cx.set_global(AppHandle(target.clone()));
+        if let Some(center) = crate::views::shell::notification_center(cx) {
+            center.update(cx, |center, cx| center.show(&target, cx));
+        }
+        cx.emit(LoadedAccountsEvent::Shown(target));
+        cx.notify();
+    }
+
+    fn open_account(
+        &mut self,
+        id: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<AppState>> {
+        let account = match id.as_deref() {
+            Some(name) => Account::named(name).ok()?,
+            None => Account::default(),
+        };
+        let mut arguments = Arguments::default();
+        arguments.demo = self.demo;
+        arguments.account = id.clone();
+
+        let mut session = AccountSession::open(account, &arguments);
+        let store = session.store.clone();
+        #[cfg(windows)]
+        session.start(
+            &arguments,
+            &self.user_input,
+            format!(
+                "{} - {}",
+                app_base::app_name(),
+                app_base::ui_locale::tr("auth.sign_in")
+            ),
+        );
+        #[cfg(not(windows))]
+        session.start(&arguments, &self.user_input);
+
+        let mode = session.mode;
+        self.presences.push(session.presence());
+
+        let mut events = None;
+        let state = cx.new(|_| {
+            let mut state = AppState::new(store, mode);
+            events = session.connect(&mut state);
+            state
+        });
+        if self.demo {
+            crate::demo::start_session(&state, cx);
+        }
+        if let Some(center) = crate::views::shell::notification_center(cx) {
+            center.update(cx, |center, cx| center.watch_org(&state, cx));
+        }
+        if let Some(events) = events {
+            events.forward(state.clone(), cx);
+        }
+        self.accounts.push((id, state.clone()));
+        Some(state)
+    }
+}

@@ -2518,7 +2518,7 @@ impl SidebarView {
     /// Horizontal compact multi-account switcher rendered above the Chat heading.
     fn account_switcher_bar(&self, cx: &mut Context<Self>) -> Div {
         let registry = app_base::accounts_registry::load();
-        let current_id = store::account::process().name();
+        let current_id = self.state.read(cx).account.name().map(str::to_owned);
         let active_border = rgb(0x3B82F6);
         let active_bg = rgba(0x3B82F626);
 
@@ -2527,7 +2527,7 @@ impl SidebarView {
             .into_iter()
             .enumerate()
             .map(|(index, entry)| {
-                let active = entry.matches(current_id);
+                let active = entry.matches(current_id.as_deref());
                 let launch_id = entry.id.clone();
                 let initials = account_initials(&entry.display_name);
                 let label = entry.display_name.clone();
@@ -2592,9 +2592,9 @@ impl SidebarView {
                             })
                             .child(label),
                     )
-                    .on_click(move |_, _, _| {
+                    .on_click(move |_, _, cx| {
                         if !active {
-                            let _ = app_base::accounts_registry::launch(launch_id.as_deref());
+                            crate::loaded_accounts::switch(launch_id.clone(), cx);
                         }
                     })
                     .into_any_element()
@@ -2622,7 +2622,7 @@ impl SidebarView {
                 if let Ok(entry) = reg.add_account(&next_label)
                     && app_base::accounts_registry::save(&reg).is_ok()
                 {
-                    let _ = app_base::accounts_registry::launch(entry.id.as_deref());
+                    crate::loaded_accounts::switch(entry.id, cx);
                     cx.notify();
                 }
             }));
