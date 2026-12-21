@@ -123,6 +123,21 @@ impl AccountsRegistry {
         self.accounts.len() != before
     }
 
+    /// Advances the accent color of an account to the next color in `PALETTE`.
+    pub fn cycle_color(&mut self, id: Option<&str>) -> Option<u32> {
+        let entry = self
+            .accounts
+            .iter_mut()
+            .find(|entry| entry.matches(id))?;
+        let index = PALETTE
+            .iter()
+            .position(|color| *color == entry.color)
+            .unwrap_or(0);
+        let next = PALETTE[(index + 1) % PALETTE.len()];
+        entry.color = next;
+        Some(next)
+    }
+
     fn unique_slug(&self, base: &str) -> String {
         if !self
             .accounts
