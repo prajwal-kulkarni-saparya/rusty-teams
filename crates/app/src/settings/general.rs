@@ -64,8 +64,6 @@ pub fn render(center: &Entity<NotificationCenter>, app: &Entity<AppState>, cx: &
         .child(caption(tr("settings.caption.system")))
         .children(startup_rows(center, cx))
         .child(reopen_row(app, cx))
-        .child(caption("Accounts"))
-        .children(accounts_rows(app))
         .child(settings_toggle(
             center,
             (
@@ -109,91 +107,6 @@ pub fn render(center: &Entity<NotificationCenter>, app: &Entity<AppState>, cx: &
         .children(spellcheck_rows(app, cx))
         .child(caption(tr("settings.caption.translation")))
         .children(translation_rows(app, cx))
-}
-
-fn accounts_rows(app: &Entity<AppState>) -> Vec<AnyElement> {
-    let registry = app_base::accounts_registry::load();
-    let current_id = store::account::process().name();
-    let mut rows: Vec<AnyElement> = registry
-        .accounts
-        .into_iter()
-        .enumerate()
-        .map(|(index, entry)| {
-            let active = entry.matches(current_id);
-            let detail = match (&entry.id, active) {
-                (None, true) => "Default account · Current window".to_owned(),
-                (None, false) => "Default account".to_owned(),
-                (Some(id), true) => format!("--account {id} · Current window"),
-                (Some(id), false) => format!("--account {id}"),
-            };
-            let color_id = entry.id.clone();
-            let color_app = app.clone();
-            let dot = div()
-                .id(SharedString::from(format!("settings-account-color-{index}")))
-                .flex_none()
-                .size(px(14.))
-                .rounded_full()
-                .cursor_pointer()
-                .bg(rgb(entry.color))
-                .on_click(move |_, _, cx| {
-                    let mut reg = app_base::accounts_registry::load();
-                    if reg.cycle_color(color_id.as_deref()).is_some() {
-                        let _ = app_base::accounts_registry::save(&reg);
-                        color_app.update(cx, |_, cx| cx.notify());
-                    }
-                });
-            let mut controls = h_flex().gap(px(8.)).items_center().child(dot);
-            if !active {
-                let launch_id = entry.id.clone();
-                controls = controls.child(
-                    Button::new(SharedString::from(format!("settings-account-open-{index}")))
-                        .label("Open")
-                        .on_click(move |_, _, _| {
-                            let _ = app_base::accounts_registry::launch(launch_id.as_deref());
-                        }),
-                );
-                if let Some(remove_id) = entry.id.clone() {
-                    let remove_app = app.clone();
-                    controls = controls.child(
-                        Button::new(SharedString::from(format!(
-                            "settings-account-remove-{index}"
-                        )))
-                        .label("Remove")
-                        .on_click(move |_, _, cx| {
-                            let mut reg = app_base::accounts_registry::load();
-                            if reg.remove_account(&remove_id) {
-                                let _ = app_base::accounts_registry::save(&reg);
-                                remove_app.update(cx, |_, cx| cx.notify());
-                            }
-                        }),
-                    );
-                }
-            }
-            control_row(entry.display_name, detail, controls).into_any_element()
-        })
-        .collect();
-
-    let add_app = app.clone();
-    rows.push(
-        control_row(
-            "Add Microsoft account",
-            "Opens a separate isolated window and saves it to your shared account list.",
-            Button::new("settings-account-add")
-                .label("Add account")
-                .on_click(move |_, _, cx| {
-                    let mut reg = app_base::accounts_registry::load();
-                    let next_label = format!("Account {}", reg.accounts.len() + 1);
-                    if let Ok(entry) = reg.add_account(&next_label) {
-                        if app_base::accounts_registry::save(&reg).is_ok() {
-                            let _ = app_base::accounts_registry::launch(entry.id.as_deref());
-                            add_app.update(cx, |_, cx| cx.notify());
-                        }
-                    }
-                }),
-        )
-        .into_any_element(),
-    );
-    rows
 }
 
 fn spellcheck_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {

@@ -6,6 +6,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::accounts::AccountsView;
 use super::caldav_form::{CalDavForm, IcsForm};
 use super::devices::DevicesView;
 use super::google_client_form::GoogleClientForm;
@@ -67,6 +68,7 @@ pub struct SettingsDialog {
     app: Entity<AppState>,
     center: Entity<NotificationCenter>,
     section: SettingsSection,
+    accounts: Entity<AccountsView>,
     devices: Option<Entity<DevicesView>>,
     help: Option<Entity<HelpView>>,
     mcp: Option<Entity<McpView>>,
@@ -107,10 +109,15 @@ impl SettingsDialog {
         ];
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
+        let accounts = {
+            let app = app.clone();
+            cx.new(|cx| AccountsView::new(app, window, cx))
+        };
         let mut dialog = SettingsDialog {
             app,
             center,
             section,
+            accounts,
             devices: None,
             help: None,
             mcp: None,
@@ -218,9 +225,11 @@ impl SettingsDialog {
 
     fn content(&self, cx: &mut Context<Self>) -> AnyElement {
         match self.section {
-            SettingsSection::General => {
-                general::render(&self.center, &self.app, cx).into_any_element()
-            }
+            SettingsSection::General => v_flex()
+                .w_full()
+                .child(self.accounts.clone())
+                .child(general::render(&self.center, &self.app, cx))
+                .into_any_element(),
             SettingsSection::Notifications => {
                 notifications::render(&self.center, &self.app, cx).into_any_element()
             }

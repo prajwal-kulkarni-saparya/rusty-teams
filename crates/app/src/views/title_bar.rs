@@ -64,8 +64,17 @@ fn mode_pill(label: String) -> Div {
 }
 
 fn account_pill(account: SharedString) -> Div {
-    title_pill(account, theme::accent_text())
-        .debug_selector(|| "shell/title-bar/account-pill".into())
+    let color = app_base::accounts_registry::load()
+        .accounts
+        .iter()
+        .find(|entry| entry.matches(store::account::process().name()))
+        .map(|entry| hsla_from_hex(entry.color))
+        .unwrap_or_else(theme::accent_text);
+    title_pill(account, color).debug_selector(|| "shell/title-bar/account-pill".into())
+}
+
+fn hsla_from_hex(hex: u32) -> Hsla {
+    rgb(hex).into()
 }
 
 fn title_pill(label: impl Into<SharedString>, color: Hsla) -> Div {

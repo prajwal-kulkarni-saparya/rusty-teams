@@ -1664,10 +1664,24 @@ impl Render for AppShell {
         let title_bar = render_title_bar(
             show_apps,
             crate::active_appearance::current(cx).app_icon,
-            state
-                .account
-                .name()
-                .map(|name| SharedString::from(name.to_owned())),
+            {
+                let registry = app_base::accounts_registry::load();
+                let id = state.account.name();
+                if let Some(name) = id {
+                    Some(SharedString::from(
+                        registry
+                            .display_name_for(Some(name))
+                            .unwrap_or(name)
+                            .to_owned(),
+                    ))
+                } else if registry.accounts.len() > 1 {
+                    registry
+                        .display_name_for(None)
+                        .map(|label| SharedString::from(label.to_owned()))
+                } else {
+                    None
+                }
+            },
             mode_label(state.mode),
             [
                 update_button(
