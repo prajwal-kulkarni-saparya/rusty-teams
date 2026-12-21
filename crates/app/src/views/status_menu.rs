@@ -273,7 +273,8 @@ fn status_menu(
             header(&header_context, cx)
         }))
         .separator();
-    org_items(popup, &context.app, cx)
+    let popup = org_items(popup, &context.app, cx);
+    account_items(popup, window, cx)
         .submenu_with_icon(
             Some(status_icon(context.summary.presence)),
             row_label,
@@ -340,6 +341,68 @@ fn org_items(popup: PopupMenu, app: &Entity<AppState>, cx: &mut Context<PopupMen
                 }),
             )
         })
+        .separator()
+}
+
+/// Submenu listing all saved accounts in the shared registry, plus Add account.
+/// Clicking an account launches (or focuses) its isolated `--account` window.
+fn account_items(
+    popup: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    popup
+        .submenu_with_icon(
+            Some(menu_icon(IconName::Users)),
+            "Accounts",
+            window,
+            cx,
+            move |submenu, _, _| {
+                let registry = app_base::accounts_registry::load();
+                let current_id = store::account::process().name();
+                let submenu = registry.accounts.into_iter().fold(submenu, |menu, entry| {
+                    let active = entry.matches(current_id);
+                    let launch_id = entry.id.clone();
+                    let label = entry.display_name;
+                    let dot_color = rgb(entry.color);
+                    menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            h_flex()
+                                .w_full()
+                                .gap(px(8.))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .size(px(8.))
+                                        .rounded_full()
+                                        .bg(dot_color),
+                                )
+                                .child(div().min_w_0().truncate().child(label.clone()))
+                        })
+                        .checked(active)
+                        .on_click(move |_, _, _| {
+                            if !active {
+                                let _ = app_base::accounts_registry::launch(launch_id.as_deref());
+                            }
+                        }),
+                    )
+                });
+                submenu.separator().item(
+                    PopupMenuItem::new("Add account")
+                        .icon(menu_icon(IconName::Plus))
+                        .on_click(|_, _, _| {
+                            let mut registry = app_base::accounts_registry::load();
+                            let next_label = format!("Account {}", registry.accounts.len() + 1);
+                            if let Ok(entry) = registry.add_account(&next_label) {
+                                if app_base::accounts_registry::save(&registry).is_ok() {
+                                    let _ = app_base::accounts_registry::launch(entry.id.as_deref());
+                                }
+                            }
+                        }),
+                )
+            },
+        )
         .separator()
 }
 

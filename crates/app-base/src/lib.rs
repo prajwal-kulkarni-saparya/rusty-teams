@@ -1,4 +1,5 @@
 pub mod account_context;
+pub mod accounts_registry;
 pub mod agent_api;
 pub mod agents;
 pub mod app_quit;
@@ -70,7 +71,13 @@ pub const APP_NAME: &str = "Rusty Teams";
 /// The name the desktop shows for this instance: windows, tray, toasts, autostart.
 pub fn app_name() -> std::borrow::Cow<'static, str> {
     match store::account::process().name() {
-        Some(account) => format!("{APP_NAME} ({account})").into(),
+        Some(account) => {
+            let label = accounts_registry::load()
+                .display_name_for(Some(account))
+                .map(str::to_owned)
+                .unwrap_or_else(|| account.to_owned());
+            format!("{APP_NAME} ({label})").into()
+        }
         None => APP_NAME.into(),
     }
 }
