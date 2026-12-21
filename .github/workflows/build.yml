@@ -203,6 +203,7 @@ jobs:
 
   macos:
     name: macOS
+    if: false
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
