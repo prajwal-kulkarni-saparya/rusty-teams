@@ -2496,6 +2496,152 @@ impl ChannelWindow {
     }
 }
 
+fn account_initials(name: &str) -> String {
+    let mut parts = name.split_whitespace();
+    match (parts.next(), parts.next()) {
+        (Some(first), Some(second)) => {
+            let mut out = String::new();
+            if let Some(c) = first.chars().next() {
+                out.push(c.to_ascii_uppercase());
+            }
+            if let Some(c) = second.chars().next() {
+                out.push(c.to_ascii_uppercase());
+            }
+            out
+        }
+        (Some(only), None) => only.chars().take(2).collect::<String>().to_uppercase(),
+        _ => "AC".to_owned(),
+    }
+}
+
+impl SidebarView {
+    /// Horizontal compact multi-account switcher rendered above the Chat heading.
+    fn account_switcher_bar(&self, cx: &mut Context<Self>) -> Div {
+        let registry = app_base::accounts_registry::load();
+        let current_id = store::account::process().name();
+        let active_border = rgb(0x3B82F6);
+        let active_bg = rgba(0x3B82F626);
+
+        let pills: Vec<AnyElement> = registry
+            .accounts
+            .into_iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let active = entry.matches(current_id);
+                let launch_id = entry.id.clone();
+                let initials = account_initials(&entry.display_name);
+                let label = entry.display_name.clone();
+                let dot_color = rgb(entry.color);
+                let tooltip_text = if active {
+                    format!("{} (Active)", entry.display_name)
+                } else {
+                    format!("Switch to {}", entry.display_name)
+                };
+
+                h_flex()
+                    .id(SharedString::from(format!("sidebar-account-pill-{index}")))
+                    .flex_none()
+                    .h(px(28.))
+                    .pl(px(4.))
+                    .pr(px(10.))
+                    .gap(px(6.))
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(if active {
+                        active_border.into()
+                    } else {
+                        theme::border()
+                    })
+                    .bg(if active {
+                        active_bg.into()
+                    } else {
+                        theme::surface_raised()
+                    })
+                    .when(!active, |pill| pill.hover(|p| p.bg(theme::popup_hover())))
+                    .tooltip(move |window, cx| Tooltip::new(tooltip_text.clone()).build(window, cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(20.))
+                            .rounded_full()
+                            .bg(dot_color)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(9.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xFFFFFF))
+                            .child(initials),
+                    )
+                    .child(
+                        div()
+                            .max_w(px(88.))
+                            .truncate()
+                            .text_size(px(11.5))
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(if active {
+                                theme::text()
+                            } else {
+                                theme::text_soft()
+                            })
+                            .child(label),
+                    )
+                    .on_click(move |_, _, _| {
+                        if !active {
+                            let _ = app_base::accounts_registry::launch(launch_id.as_deref());
+                        }
+                    })
+                    .into_any_element()
+            })
+            .collect();
+
+        let add_button = div()
+            .id("sidebar-account-add")
+            .flex_none()
+            .size(px(28.))
+            .rounded_full()
+            .border_1()
+            .border_color(theme::border())
+            .bg(theme::surface_raised())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|button| button.bg(theme::popup_hover()))
+            .tooltip(|window, cx| Tooltip::new("Add Microsoft account").build(window, cx))
+            .child(icon(IconName::Plus, 13., theme::text_soft()))
+            .on_click(cx.listener(|_, _, _, cx| {
+                let mut reg = app_base::accounts_registry::load();
+                let next_label = format!("Account {}", reg.accounts.len() + 1);
+                if let Ok(entry) = reg.add_account(&next_label)
+                    && app_base::accounts_registry::save(&reg).is_ok()
+                {
+                    let _ = app_base::accounts_registry::launch(entry.id.as_deref());
+                    cx.notify();
+                }
+            }));
+
+        h_flex()
+            .debug_selector(|| "shell/islands/sidebar/account-switcher".into())
+            .w_full()
+            .flex_none()
+            .flex_wrap()
+            .px(px(12.))
+            .pt(px(10.))
+            .pb(px(4.))
+            .gap(px(6.))
+            .items_center()
+            .children(pills)
+            .child(add_button)
+    }
+}
+
 impl Render for SidebarView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let window_height = f32::from(window.viewport_size().height);
@@ -2513,6 +2659,7 @@ impl Render for SidebarView {
             SidebarTab::Chats => Some(
                 v_flex()
                     .flex_none()
+                    .child(self.account_switcher_bar(cx))
                     .child(
                         page_header(&self.tab.title())
                             .child(self.chat_list_menu_button(cx))
