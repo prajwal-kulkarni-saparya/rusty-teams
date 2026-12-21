@@ -243,11 +243,11 @@ async fn download_verified(
     update: &AvailableUpdate,
     progress: Option<&AtomicU64>,
 ) -> Result<(Vec<u8>, Option<String>), String> {
-    if !release_signature::required() {
-        return Err("this build has no release verification key; use the release page".to_owned());
-    }
     let bytes = get(client, &update.asset.browser_download_url, progress).await?;
     verify_download(&update.asset, &bytes)?;
+    if !release_signature::required() {
+        return Ok((bytes, None));
+    }
     let url = update
         .signature_url
         .as_deref()

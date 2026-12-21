@@ -283,9 +283,6 @@ mod platform {
 /// build folder or a package location is left alone. macOS ships a `.app` and does not
 /// swap its Mach-O in place.
 pub fn self_update_allowed() -> bool {
-    if !crate::release_signature::required() {
-        return false;
-    }
     #[cfg(target_os = "linux")]
     {
         return std::env::current_exe().is_ok_and(|executable| {

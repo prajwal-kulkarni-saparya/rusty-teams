@@ -162,7 +162,7 @@ fn ensure_state(cx: &mut App) {
 
 /// Starts the periodic check. Windows keeps its own quiet poll.
 pub fn start(cx: &mut App) {
-    if !checks_releases() || (cfg!(windows) && app_base::release_signature::required()) {
+    if !checks_releases() || cfg!(windows) {
         return;
     }
     ensure_state(cx);
@@ -193,10 +193,6 @@ pub fn start(cx: &mut App) {
 /// declined with "Not now" in this run and reports "up to date" and errors.
 pub fn check(manual: bool, cx: &mut App) {
     if !checks_releases() {
-        return;
-    }
-    if !app_base::release_signature::required() {
-        check_notice(manual, cx);
         return;
     }
     if cfg!(windows) {
