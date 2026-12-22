@@ -181,15 +181,17 @@ impl ExportChatForm {
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(target))) = receiver.await {
                 let result = std::fs::write(&target, text.as_bytes());
-                let _ = state.update(cx, |state, cx| match result {
-                    Ok(()) => state.raise_notice(
-                        format!("Exported {count} messages to {}", target.display()),
-                        None,
-                        cx,
-                    ),
-                    Err(error) => {
-                        state.raise_notice(format!("Export failed: {error}"), None, cx)
-                    }
+                cx.update(|cx| {
+                    state.update(cx, |state, cx| match result {
+                        Ok(()) => state.raise_notice(
+                            format!("Exported {count} messages to {}", target.display()),
+                            None,
+                            cx,
+                        ),
+                        Err(error) => {
+                            state.raise_notice(format!("Export failed: {error}"), None, cx)
+                        }
+                    });
                 });
             }
         })
@@ -313,7 +315,7 @@ impl Render for ExportChatForm {
                 column.child(
                     div()
                         .text_size(px(12.))
-                        .text_color(theme::danger())
+                        .text_color(theme::red())
                         .child(message),
                 )
             })
