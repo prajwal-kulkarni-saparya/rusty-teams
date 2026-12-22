@@ -291,6 +291,14 @@ fn status_menu(
                     message_app.update(cx, |state, cx| state.request_status_message(cx));
                 }),
         )
+        .separator()
+        .item(
+            PopupMenuItem::new("Check for updates")
+                .icon(menu_icon(IconName::RefreshCw))
+                .on_click(|_, _, cx| {
+                    crate::linux_update::check(true, cx);
+                }),
+        )
 }
 
 /// One row per organization of the account, the open one checked and the others with their
