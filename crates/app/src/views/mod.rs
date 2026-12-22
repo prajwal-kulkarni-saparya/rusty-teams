@@ -56,6 +56,7 @@ pub mod customize_reactions;
 pub mod dialog_overlay;
 pub mod downloads_dialog;
 pub mod emoji_popup;
+pub mod export_chat_dialog;
 pub mod find_panel;
 pub mod format_toolbar;
 pub mod forward_dialog;

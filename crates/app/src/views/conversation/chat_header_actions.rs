@@ -16,6 +16,7 @@ use crate::theme;
 use crate::views::avatar::status_glyph;
 use crate::views::chat_menu::{ChatMenuTarget, MenuContext, chat_menu};
 use crate::views::composer::plus_menu::chat_invitees;
+use crate::views::export_chat_dialog::open_export_chat_dialog;
 use crate::views::new_meeting_dialog::open_new_meeting_with;
 use crate::views::sidebar::channel_menu;
 use crate::views::widgets::{icon, menu_icon, symbol};
@@ -153,6 +154,7 @@ impl ConversationView {
                     } else {
                         schedule_meeting_item(popup, &context, &target.id)
                     };
+                    let popup = export_chat_item(popup, &context, &target.id);
                     chat_menu(popup, window, cx, &context, &target)
                 })
                 .into_any_element(),
@@ -192,6 +194,19 @@ fn overflow_items(
                     details_view
                         .update(cx, |this, cx| this.toggle_details(cx))
                         .ok();
+                }),
+        )
+        .separator()
+}
+
+fn export_chat_item(popup: PopupMenu, context: &MenuContext, chat_id: &str) -> PopupMenu {
+    let (state, chat_id) = (context.state.clone(), chat_id.to_owned());
+    popup
+        .item(
+            PopupMenuItem::new("Export chat...")
+                .icon(menu_icon(IconName::Download))
+                .on_click(move |_, window, cx| {
+                    open_export_chat_dialog(state.clone(), chat_id.clone(), window, cx);
                 }),
         )
         .separator()
