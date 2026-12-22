@@ -403,8 +403,7 @@ fn account_items(
                         .icon(menu_icon(IconName::Plus))
                         .on_click(|_, _, cx| {
                             let mut registry = app_base::accounts_registry::load();
-                            let next_label = format!("Account {}", registry.accounts.len() + 1);
-                            if let Ok(entry) = registry.add_account(&next_label) {
+                            if let Ok(entry) = registry.add_account("") {
                                 if app_base::accounts_registry::save(&registry).is_ok() {
                                     crate::loaded_accounts::switch(entry.id, cx);
                                 }

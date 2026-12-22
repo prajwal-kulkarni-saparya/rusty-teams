@@ -1443,8 +1443,25 @@ fn highlight_for(style: StyleFlags, own: bool) -> HighlightStyle {
         theme::accent_text()
     };
     if style.mention {
+        let bubble = if own {
+            theme::bubble_own()
+        } else {
+            theme::bubble_other()
+        };
+        let (mention_fg, mention_bg) = if bubble.l < 0.5 {
+            let fg: Hsla = rgb(0x6CB6FF).into();
+            let mut bg: Hsla = rgb(0x58A6FF).into();
+            bg.a = 0.18;
+            (fg, bg)
+        } else {
+            let fg: Hsla = rgb(0x0B57D0).into();
+            let mut bg: Hsla = rgb(0x0B57D0).into();
+            bg.a = 0.12;
+            (fg, bg)
+        };
         highlight.font_weight = Some(FontWeight::BOLD);
-        highlight.color = Some(accent);
+        highlight.color = Some(mention_fg);
+        highlight.background_color = Some(mention_bg);
     }
     if style.link {
         highlight.color = Some(accent);

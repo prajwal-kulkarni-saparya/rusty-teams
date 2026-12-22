@@ -2577,7 +2577,7 @@ impl SidebarView {
                     )
                     .child(
                         div()
-                            .max_w(px(88.))
+                            .max_w(px(120.))
                             .truncate()
                             .text_size(px(11.5))
                             .font_weight(if active {
@@ -2618,8 +2618,7 @@ impl SidebarView {
             .child(icon(IconName::Plus, 13., theme::text_soft()))
             .on_click(cx.listener(|_, _, _, cx| {
                 let mut reg = app_base::accounts_registry::load();
-                let next_label = format!("Account {}", reg.accounts.len() + 1);
-                if let Ok(entry) = reg.add_account(&next_label)
+                if let Ok(entry) = reg.add_account("")
                     && app_base::accounts_registry::save(&reg).is_ok()
                 {
                     crate::loaded_accounts::switch(entry.id, cx);

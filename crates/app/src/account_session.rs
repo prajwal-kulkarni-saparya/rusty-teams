@@ -95,8 +95,9 @@ impl AccountSession {
         // keeps both: there the personal account is the point.
         #[cfg(windows)]
         let os_sso = arguments.demo
-            || context == TeamsContext::Personal
-            || !app_base::account_context::os_sso_refused(&account);
+            || (account.name().is_none()
+                && (context == TeamsContext::Personal
+                    || !app_base::account_context::os_sso_refused(&account)));
         #[cfg(windows)]
         if !arguments.demo
             && arguments.database.is_none()

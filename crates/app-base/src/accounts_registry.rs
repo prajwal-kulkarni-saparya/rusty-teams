@@ -30,6 +30,9 @@ pub struct AccountEntry {
     pub display_name: String,
     #[serde(default = "default_color")]
     pub color: u32,
+    /// `true` once the user explicitly set or renamed the label; `false` allows auto-naming from the email domain.
+    #[serde(default)]
+    pub custom_name: bool,
 }
 
 fn default_color() -> u32 {
@@ -58,6 +61,7 @@ impl AccountsRegistry {
                     id: None,
                     display_name: "Primary".to_owned(),
                     color: PALETTE[0],
+                    custom_name: false,
                 },
             );
         }
@@ -82,10 +86,10 @@ impl AccountsRegistry {
     pub fn add_account(&mut self, display_name: &str) -> Result<AccountEntry, String> {
         self.ensure_default();
         let trimmed = display_name.trim();
-        let label = if trimmed.is_empty() {
-            format!("Account {}", self.accounts.len() + 1)
+        let (label, custom_name) = if trimmed.is_empty() {
+            (format!("Account {}", self.accounts.len() + 1), false)
         } else {
-            trimmed.to_owned()
+            (trimmed.to_owned(), true)
         };
         let base_slug = slugify(&label);
         let slug = self.unique_slug(&base_slug);
@@ -95,6 +99,7 @@ impl AccountsRegistry {
             id: Some(slug),
             display_name: label,
             color: self.next_color(),
+            custom_name,
         };
         self.accounts.push(entry.clone());
         Ok(entry)
@@ -112,7 +117,25 @@ impl AccountsRegistry {
             .find(|entry| entry.matches(id))
             .ok_or_else(|| "account not found".to_owned())?;
         entry.display_name = trimmed.to_owned();
+        entry.custom_name = true;
         Ok(())
+    }
+
+    /// Updates the account's display name to the email's domain (e.g. `saparya.co.in`) unless
+    /// the user has explicitly set a custom name. Returns `true` if the registry changed.
+    pub fn set_default_domain_if_not_custom(&mut self, id: Option<&str>, email: &str) -> bool {
+        let Some(domain) = domain_from_email(email) else {
+            return false;
+        };
+        self.ensure_default();
+        let Some(entry) = self.accounts.iter_mut().find(|entry| entry.matches(id)) else {
+            return false;
+        };
+        if entry.custom_name || entry.display_name == domain {
+            return false;
+        }
+        entry.display_name = domain;
+        true
     }
 
     /// Removes a named account from the registry. The default account cannot be removed.
@@ -229,6 +252,7 @@ pub fn load() -> AccountsRegistry {
             id: Some(current.to_owned()),
             display_name: current.to_owned(),
             color: registry.next_color(),
+            custom_name: false,
         });
         let _ = save_to(&path, &registry);
     }
@@ -248,6 +272,13 @@ pub fn launch(id: Option<&str>) -> Result<(), std::io::Error> {
         command.arg(ACCOUNT_FLAG).arg(name);
     }
     command.spawn().map(|_| ())
+}
+
+/// Extracts the lowercase domain from an email address (e.g. `user@saparya.co.in` -> `saparya.co.in`).
+pub fn domain_from_email(email: &str) -> Option<String> {
+    let (_, domain) = email.trim().rsplit_once('@')?;
+    let domain = domain.trim().to_ascii_lowercase();
+    (!domain.is_empty()).then_some(domain)
 }
 
 #[cfg(test)]
@@ -304,5 +335,21 @@ mod tests {
         assert_eq!(reloaded.accounts.len(), 3);
         assert_eq!(reloaded.display_name_for(Some("prajwal")), Some("Prajwal"));
         assert_eq!(reloaded.display_name_for(Some("ravi")), Some("Ravi"));
+    }
+
+    #[test]
+    fn default_domain_applies_unless_custom_name_is_set() {
+        let mut registry = AccountsRegistry::default();
+        assert!(registry.set_default_domain_if_not_custom(None, "Prajwal@Saparya.co.in"));
+        assert_eq!(registry.display_name_for(None), Some("saparya.co.in"));
+
+        let auto = registry.add_account("").unwrap();
+        let auto_id = auto.id.as_deref().unwrap();
+        assert!(registry.set_default_domain_if_not_custom(Some(auto_id), "ravi@goflamingo.com"));
+        assert_eq!(registry.display_name_for(Some(auto_id)), Some("goflamingo.com"));
+
+        registry.rename_account(Some(auto_id), "Flamingo Work").unwrap();
+        assert!(!registry.set_default_domain_if_not_custom(Some(auto_id), "other@example.com"));
+        assert_eq!(registry.display_name_for(Some(auto_id)), Some("Flamingo Work"));
     }
 }

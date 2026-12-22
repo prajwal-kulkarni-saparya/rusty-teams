@@ -179,7 +179,34 @@ impl LoadedAccounts {
         if let Some(events) = events {
             events.forward(state.clone(), cx);
         }
+        cx.subscribe(&state, |this, _, event: &AppEvent, cx| {
+            if let AppEvent::RelaunchAccount(relaunch_id) = event {
+                this.reopen_account(relaunch_id.clone(), cx);
+            }
+        })
+        .detach();
         self.accounts.push((id, state.clone()));
         Some(state)
+    }
+
+    fn reopen_account(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.accounts.retain(|(known_id, _)| *known_id != id);
+        let Some(target) = self.open_account(id.clone(), cx) else {
+            return;
+        };
+        if self.shown_id == id {
+            self.shown = target.clone();
+            target.update(cx, |state, cx| {
+                state.set_shown(true);
+                cx.emit(AppEvent::Status);
+                cx.notify();
+            });
+            cx.set_global(AppHandle(target.clone()));
+            if let Some(center) = crate::views::shell::notification_center(cx) {
+                center.update(cx, |center, cx| center.show(&target, cx));
+            }
+            cx.emit(LoadedAccountsEvent::Shown(target));
+            cx.notify();
+        }
     }
 }

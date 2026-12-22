@@ -128,6 +128,8 @@ pub enum AppEvent {
     OrgMessage(crate::org_watch::OrgMessage),
     /// For the window: show another org, or leave a refused one.
     Org(crate::org_actions::OrgRequest),
+    /// Restart an in-window secondary account session after its email context changed.
+    RelaunchAccount(Option<String>),
     /// User-visible state changed and no more specific event applies.
     /// Prefer [`AppState::changed`]. Plain `notify` stays for presence, typing,
     /// and call timers/chrome (call windows still observe those).
@@ -862,6 +864,12 @@ impl AppState {
             .ok()
             .flatten()
             .unwrap_or_default();
+        if !self.own_email.is_empty() {
+            let mut reg = app_base::accounts_registry::load();
+            if reg.set_default_domain_if_not_custom(self.account.name(), &self.own_email) {
+                let _ = app_base::accounts_registry::save(&reg);
+            }
+        }
         self.directory.folders = data::folders(&self.store);
         self.directory.external = self
             .store
@@ -2338,6 +2346,10 @@ impl AppState {
                 app_base::account_context::adopt_work(&self.account, email.to_owned());
             }
         }
+        let mut reg = app_base::accounts_registry::load();
+        if reg.set_default_domain_if_not_custom(self.account.name(), email) {
+            let _ = app_base::accounts_registry::save(&reg);
+        }
         self.relaunch_process(cx, "cold start email");
     }
 }
@@ -2363,6 +2375,15 @@ impl AppState {
     /// caller before this runs). Argv keeps only the account flag instead of threading the
     /// target context through it.
     fn relaunch_process(&self, cx: &mut Context<Self>, reason: &'static str) {
+        if self.account.name() != store::account::process().name() {
+            if let Some(browser) = &self.browser {
+                browser.stop();
+            }
+            cx.emit(AppEvent::RelaunchAccount(
+                self.account.name().map(str::to_owned),
+            ));
+            return;
+        }
         let Ok(executable) = std::env::current_exe() else {
             return;
         };
