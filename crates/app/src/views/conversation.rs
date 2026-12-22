@@ -1190,6 +1190,7 @@ impl ConversationView {
             | AppEvent::OrgMessage(_)
             | AppEvent::Spellcheck
             | AppEvent::Org(_)
+            | AppEvent::RelaunchAccount(_)
             | AppEvent::Call => {}
             AppEvent::Refresh | AppEvent::LiveMeeting => cx.notify(),
             AppEvent::Saved => cx.notify(),
