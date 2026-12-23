@@ -37,6 +37,8 @@ pub struct AccountSession {
     database: Option<PathBuf>,
     #[cfg(windows)]
     os_sso: bool,
+    #[cfg(windows)]
+    login_hint: Option<String>,
     presence: presence_link::Unregister,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     browser: Option<crate::linux_browser::BrowserHost>,
@@ -150,6 +152,13 @@ impl AccountSession {
             });
             open_store(&path)
         };
+        #[cfg(windows)]
+        let login_hint = store
+            .meta("me_email")
+            .ok()
+            .flatten()
+            .filter(|email| !email.trim().is_empty())
+            .or_else(|| account_context.typed_email().map(str::to_owned));
         AccountSession {
             account,
             mode,
@@ -160,6 +169,8 @@ impl AccountSession {
             database: arguments.database.clone(),
             #[cfg(windows)]
             os_sso,
+            #[cfg(windows)]
+            login_hint,
             presence: presence_link::Unregister::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: None,
@@ -250,6 +261,7 @@ impl AccountSession {
                     TeamsContext::Work => &session::App::ALL,
                     TeamsContext::Personal => &session::App::PERSONAL,
                 },
+                login_hint: self.login_hint.clone(),
             });
             self.task_dialog_host = Some(transport.clone());
             return transport;

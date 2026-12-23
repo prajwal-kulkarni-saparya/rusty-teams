@@ -53,6 +53,8 @@ pub struct HostConfig {
     pub log: fn(&str),
     /// Work or personal surface(s) this host opens and parks (ADR 0031).
     pub apps: &'static [App],
+    /// Optional email hint appended to the Teams start URL on first sign-in.
+    pub login_hint: Option<String>,
 }
 
 struct View {
@@ -73,7 +75,7 @@ pub(crate) struct Shared {
     restarting: Cell<bool>,
     /// `wake_views` is building views; a Retry drained meanwhile must wait for its outcome.
     waking: Cell<bool>,
-    last_login_prompt: Cell<Option<Instant>>,
+    last_login_prompt: RefCell<HashMap<App, Instant>>,
     sleep: RefCell<Sleep<TabCommand>>,
     sleep_blocker: Cell<Option<&'static str>>,
     calls: RefCell<CallTally>,
@@ -147,7 +149,7 @@ fn run(
         requests,
         restarting: Cell::new(false),
         waking: Cell::new(false),
-        last_login_prompt: Cell::new(None),
+        last_login_prompt: RefCell::new(HashMap::new()),
         sleep: RefCell::new(Sleep::default()),
         sleep_blocker: Cell::new(None),
         calls: RefCell::new(CallTally::default()),
@@ -199,7 +201,7 @@ fn create_windows(title: &str, apps: &[App]) -> windows::core::Result<HashMap<Ap
 }
 
 fn load(shared: &Rc<Shared>) {
-    match create_views(shared, |app| app.start_url(false)) {
+    match create_views(shared, |app| start_url_for(shared, app)) {
         Ok(()) => shared.state.send_modify(|state| {
             state.ready = true;
             state.failure = None;
@@ -215,12 +217,12 @@ fn load(shared: &Rc<Shared>) {
 
 fn create_views(
     shared: &Rc<Shared>,
-    first_url: impl Fn(App) -> &'static str,
+    first_url: impl Fn(App) -> String,
 ) -> std::result::Result<(), String> {
     let environment = create_environment(&shared.config.user_data_folder, shared.config.os_sso)?;
     *shared.environment.borrow_mut() = Some(environment.clone());
     for app in shared.config.apps.iter().copied() {
-        let view = create_view(shared, &environment, app, first_url(app))
+        let view = create_view(shared, &environment, app, &first_url(app))
             .map_err(|error| format!("{app} webview: {error}"))?;
         shared.views.borrow_mut().insert(app, view);
     }
@@ -468,6 +470,60 @@ fn on_source_changed(shared: &Shared, app: App, url: String) {
             let _ = ShowWindow(window, SW_HIDE);
         }
     }
+    if on_app {
+        // Sibling surfaces (e.g. Outlook for Calendar) share this WebView2 profile's SSO cookies;
+        // once Teams finishes signing in, re-navigate any hidden sibling still on a login page so
+        // it completes sign-in silently without leaving `login_pending` stuck.
+        for &other in shared.config.apps {
+            if other == app {
+                continue;
+            }
+            let visible = unsafe { IsWindowVisible(shared.windows[&other]) }.as_bool();
+            if visible {
+                continue;
+            }
+            let other_url = current_url(shared, other);
+            if is_login_url(&other_url)
+                && let Some(webview) = webview_of(shared, other)
+            {
+                let target = start_url_for(shared, other);
+                unsafe {
+                    let _ = webview.Navigate(&HSTRING::from(target));
+                }
+            }
+        }
+    }
+}
+
+fn start_url_for(shared: &Shared, app: App) -> String {
+    let base = app.start_url(false);
+    if app != App::Teams {
+        return base.to_owned();
+    }
+    let Some(hint) = shared
+        .config
+        .login_hint
+        .as_deref()
+        .map(str::trim)
+        .filter(|hint| hint.contains('@') && !hint.chars().any(char::is_whitespace))
+    else {
+        return base.to_owned();
+    };
+    let separator = if base.contains('?') { '&' } else { '?' };
+    format!("{base}{separator}login_hint={}", encode_query_value(hint))
+}
+
+fn encode_query_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
 }
 
 fn webview_of(shared: &Shared, app: App) -> Option<ICoreWebView2> {
@@ -612,7 +668,8 @@ fn wake(shared: &Rc<Shared>, app: App) {
         let _ = if is_running_app(app, &url) {
             webview.Reload()
         } else {
-            webview.Navigate(&HSTRING::from(app.start_url(false)))
+            let target = start_url_for(shared, app);
+            webview.Navigate(&HSTRING::from(target))
         };
     }
 }
@@ -620,11 +677,15 @@ fn wake(shared: &Rc<Shared>, app: App) {
 fn prompt_login(shared: &Shared, app: App) {
     let recently = shared
         .last_login_prompt
-        .get()
+        .borrow()
+        .get(&app)
         .is_some_and(|shown| shown.elapsed() < LOGIN_PROMPT_INTERVAL);
     let visible = unsafe { IsWindowVisible(shared.windows[&app]) }.as_bool();
     if !recently && !visible {
-        shared.last_login_prompt.set(Some(Instant::now()));
+        shared
+            .last_login_prompt
+            .borrow_mut()
+            .insert(app, Instant::now());
         show(shared, app);
     }
 }
@@ -737,9 +798,9 @@ fn wake_views(shared: &Rc<Shared>, full: Option<App>) {
     shared.waking.set(true);
     let outcome = create_views(shared, |app| {
         if Some(app) == full {
-            app.start_url(false)
+            start_url_for(shared, app)
         } else {
-            app.park_url(false)
+            app.park_url(false).to_owned()
         }
     });
     shared.waking.set(false);
@@ -809,7 +870,10 @@ extern "system" fn window_procedure(
                 && is_login_url(&current_url(&shared, app))
             {
                 show(&shared, app);
-                shared.last_login_prompt.set(Some(Instant::now()));
+                shared
+                    .last_login_prompt
+                    .borrow_mut()
+                    .insert(app, Instant::now());
             }
         }
         WM_TIMER if wparam.0 == SLEEP_TIMER => maybe_sleep(&shared),
