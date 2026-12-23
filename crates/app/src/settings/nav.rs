@@ -339,7 +339,7 @@ pub fn render_nav(
                                 .text_size(px(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::text_muted())
-                                .child("RUSTY TEAMS"),
+                                .child("SAPARYA TEAMS"),
                         )
                         .child(group(rusty))
                 }),
