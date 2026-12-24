@@ -156,15 +156,36 @@ impl AccountsView {
 
         let rename_id = entry.id.clone();
         let rename_name = entry.display_name.clone();
-        let mut controls = h_flex().gap(px(6.)).items_center().child(dot).child(
-            Button::new(SharedString::from(format!(
-                "settings-account-rename-{index}"
-            )))
-            .label("Rename")
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.start_rename(rename_id.clone(), rename_name.clone(), window, cx);
-            })),
-        );
+        let theme_id = entry.id.clone();
+        let current_theme = crate::active_appearance::effective_account_theme(theme_id.as_deref(), cx);
+        let (theme_label, next_theme) = match current_theme {
+            crate::appearance::ThemeChoice::System => ("Theme: System", crate::appearance::ThemeChoice::Light),
+            crate::appearance::ThemeChoice::Light => ("Theme: Light", crate::appearance::ThemeChoice::Dark),
+            crate::appearance::ThemeChoice::Dark => ("Theme: Dark", crate::appearance::ThemeChoice::System),
+        };
+        let mut controls = h_flex()
+            .gap(px(6.))
+            .items_center()
+            .child(dot)
+            .child(
+                Button::new(SharedString::from(format!(
+                    "settings-account-rename-{index}"
+                )))
+                .label("Rename")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.start_rename(rename_id.clone(), rename_name.clone(), window, cx);
+                })),
+            )
+            .child(
+                Button::new(SharedString::from(format!(
+                    "settings-account-theme-{index}"
+                )))
+                .label(theme_label)
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    crate::active_appearance::set_account_theme(theme_id.as_deref(), next_theme, cx);
+                    cx.notify();
+                })),
+            );
 
         if !active {
             let launch_id = entry.id.clone();

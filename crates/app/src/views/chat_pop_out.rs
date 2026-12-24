@@ -23,8 +23,8 @@ const CHAT_WINDOW_MIN_SIZE: (f32, f32) = (420., 480.);
 
 #[derive(Default)]
 struct ChatPopOuts {
-    windows: HashMap<String, AnyWindowHandle>,
-    opening: Vec<String>,
+    windows: HashMap<(EntityId, String), AnyWindowHandle>,
+    opening: Vec<(EntityId, String)>,
 }
 
 impl Global for ChatPopOuts {}
@@ -42,9 +42,9 @@ impl ChatPopOutView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let closing_chat_id = chat_id.clone();
+        let closing_key = (app.entity_id(), chat_id.clone());
         window.on_window_should_close(cx, move |_, cx| {
-            forget(&closing_chat_id, cx);
+            forget(&closing_key, cx);
             true
         });
         let selection = Selection::Chat(chat_id);
@@ -78,29 +78,28 @@ impl Render for ChatPopOutView {
     }
 }
 
-fn forget(chat_id: &str, cx: &mut App) {
+fn forget(key: &(EntityId, String), cx: &mut App) {
     if cx.has_global::<ChatPopOuts>() {
-        cx.global_mut::<ChatPopOuts>().windows.remove(chat_id);
+        cx.global_mut::<ChatPopOuts>().windows.remove(key);
     }
 }
 
 pub fn pop_out_chat(app: &Entity<AppState>, chat_id: &str, cx: &mut App) {
+    let key = (app.entity_id(), chat_id.to_owned());
     let pop_outs = cx.default_global::<ChatPopOuts>();
-    if pop_outs.opening.iter().any(|opening| opening == chat_id) {
+    if pop_outs.opening.iter().any(|opening| opening == &key) {
         return;
     }
-    if let Some(handle) = pop_outs.windows.get(chat_id).copied() {
+    if let Some(handle) = pop_outs.windows.get(&key).copied() {
         if handle
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
         {
             return;
         }
-        cx.global_mut::<ChatPopOuts>().windows.remove(chat_id);
+        cx.global_mut::<ChatPopOuts>().windows.remove(&key);
     }
-    cx.global_mut::<ChatPopOuts>()
-        .opening
-        .push(chat_id.to_owned());
+    cx.global_mut::<ChatPopOuts>().opening.push(key.clone());
     let title = selection_title(&app.read(cx).sidebar, &Selection::Chat(chat_id.to_owned()));
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -123,9 +122,9 @@ pub fn pop_out_chat(app: &Entity<AppState>, chat_id: &str, cx: &mut App) {
             cx.new(|cx| ChatPopOutView::new(app, window_chat_id, window, cx))
         });
         let pop_outs = cx.global_mut::<ChatPopOuts>();
-        pop_outs.opening.retain(|opening| opening != &chat_id);
+        pop_outs.opening.retain(|opening| opening != &key);
         if let Ok((handle, _)) = opened {
-            pop_outs.windows.insert(chat_id, handle);
+            pop_outs.windows.insert(key, handle);
         }
     });
 }
@@ -136,7 +135,8 @@ pub fn return_to_main_window(
     window: &mut Window,
     cx: &mut App,
 ) {
-    forget(chat_id, cx);
+    let key = (app.entity_id(), chat_id.to_owned());
+    forget(&key, cx);
     let selection = Selection::Chat(chat_id.to_owned());
     app.update(cx, |state, cx| state.select(selection, cx));
     let main_window = cx

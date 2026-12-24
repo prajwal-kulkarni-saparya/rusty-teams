@@ -472,8 +472,10 @@ impl MainRoot {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let crate::loaded_accounts::LoadedAccountsEvent::Shown(state) = event;
-        let state = state.clone();
+        let state = match event {
+            crate::loaded_accounts::LoadedAccountsEvent::Shown(state) => state.clone(),
+            crate::loaded_accounts::LoadedAccountsEvent::UnreadChanged => return,
+        };
         let known = self
             .shells
             .iter()

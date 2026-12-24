@@ -17,6 +17,7 @@ use crate::app_state::{AppEvent, AppHandle, AppState};
 
 pub enum LoadedAccountsEvent {
     Shown(Entity<AppState>),
+    UnreadChanged,
 }
 
 impl EventEmitter<LoadedAccountsEvent> for LoadedAccounts {}
@@ -41,13 +42,24 @@ pub fn install(
     demo: bool,
     cx: &mut App,
 ) -> Entity<LoadedAccounts> {
-    let entity = cx.new(|_| LoadedAccounts {
-        user_input,
-        demo,
-        accounts: vec![(initial_id.clone(), initial_state.clone())],
-        shown_id: initial_id,
-        shown: initial_state,
-        presences: Vec::new(),
+    let entity = cx.new(|cx| {
+        cx.subscribe(&initial_state, |_, _, event: &AppEvent, cx| {
+            if matches!(
+                event,
+                AppEvent::Sidebar | AppEvent::Directory | AppEvent::Messages(_) | AppEvent::Refresh
+            ) {
+                cx.emit(LoadedAccountsEvent::UnreadChanged);
+            }
+        })
+        .detach();
+        LoadedAccounts {
+            user_input,
+            demo,
+            accounts: vec![(initial_id.clone(), initial_state.clone())],
+            shown_id: initial_id,
+            shown: initial_state,
+            presences: Vec::new(),
+        }
     });
     cx.set_global(LoadedAccountsHandle(entity.clone()));
     entity
@@ -70,6 +82,24 @@ pub fn switch(id: Option<String>, cx: &mut App) {
 /// Returns the account ID currently shown in the main window (if `LoadedAccounts` is active).
 pub fn shown_id(cx: &App) -> Option<String> {
     handle(cx).and_then(|accounts| accounts.read(cx).shown_id.clone())
+}
+
+/// Returns the `Entity<AppState>` for a loaded account, if it has been opened in this window.
+pub fn state_for(id: Option<&str>, cx: &App) -> Option<Entity<AppState>> {
+    let accounts = handle(cx)?;
+    accounts
+        .read(cx)
+        .accounts
+        .iter()
+        .find(|(known_id, _)| known_id.as_deref() == id)
+        .map(|(_, state)| state.clone())
+}
+
+/// Returns the live unread message count for an account (0 if not yet opened).
+pub fn unread_count_for(id: Option<&str>, cx: &App) -> u32 {
+    state_for(id, cx)
+        .map(|state| state.read(cx).total_unread_count())
+        .unwrap_or(0)
 }
 
 /// Every loaded account's `AppState` (used on quit to flush call reports).
@@ -114,7 +144,7 @@ impl LoadedAccounts {
         };
 
         let previous = std::mem::replace(&mut self.shown, target.clone());
-        self.shown_id = id;
+        self.shown_id = id.clone();
 
         previous.update(cx, |state, cx| {
             state.set_shown(false);
@@ -125,6 +155,7 @@ impl LoadedAccounts {
             cx.emit(AppEvent::Status);
             cx.notify();
         });
+        crate::active_appearance::switch_to_account(&target.read(cx).store, id.as_deref(), cx);
         cx.set_global(AppHandle(target.clone()));
         if let Some(center) = crate::views::shell::notification_center(cx) {
             center.update(cx, |center, cx| center.show(&target, cx));
@@ -182,6 +213,11 @@ impl LoadedAccounts {
         cx.subscribe(&state, |this, _, event: &AppEvent, cx| {
             if let AppEvent::RelaunchAccount(relaunch_id) = event {
                 this.reopen_account(relaunch_id.clone(), cx);
+            } else if matches!(
+                event,
+                AppEvent::Sidebar | AppEvent::Directory | AppEvent::Messages(_) | AppEvent::Refresh
+            ) {
+                cx.emit(LoadedAccountsEvent::UnreadChanged);
             }
         })
         .detach();

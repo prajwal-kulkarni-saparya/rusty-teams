@@ -8,6 +8,7 @@ use teams_core::{ChatNotificationMode, DesktopNotifications, chat_link, is_notes
 
 use super::chat_pop_out;
 use super::proposal_card::duration_label;
+use super::section_dialog::{SectionNameTarget, open_section_name_dialog};
 use super::widgets::menu_icon;
 use crate::agent_api;
 use crate::app_state::{AppState, chat_title};
@@ -108,27 +109,42 @@ pub(crate) fn chat_menu(
         .filter(|(folder_id, _)| current.as_ref() != Some(folder_id))
         .cloned()
         .collect();
-    if !folders.is_empty() {
-        let move_state = context.state.clone();
-        let move_id = target.id.clone();
-        popup = popup.submenu_with_icon(
-            Some(menu_icon(IconName::Folder)),
-            tr("chat_menu.move_to_section"),
-            window,
-            cx,
-            move |submenu, _, _| {
-                folders.iter().fold(submenu, |submenu, (folder_id, name)| {
-                    let (state, chat_id, folder_id) =
-                        (move_state.clone(), move_id.clone(), folder_id.clone());
-                    submenu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
-                        state.update(cx, |state, cx| {
-                            state.move_chat(&chat_id, Some(&folder_id), cx)
-                        });
-                    }))
-                })
-            },
-        );
-    }
+    let move_state = context.state.clone();
+    let move_id = target.id.clone();
+    let create_state = context.state.clone();
+    popup = popup.submenu_with_icon(
+        Some(menu_icon(IconName::Folder)),
+        tr("chat_menu.move_to_section"),
+        window,
+        cx,
+        move |submenu, _, _| {
+            let mut submenu = folders.iter().fold(submenu, |submenu, (folder_id, name)| {
+                let (state, chat_id, folder_id) =
+                    (move_state.clone(), move_id.clone(), folder_id.clone());
+                submenu.item(PopupMenuItem::new(name.clone()).on_click(move |_, _, cx| {
+                    state.update(cx, |state, cx| {
+                        state.move_chat(&chat_id, Some(&folder_id), cx)
+                    });
+                }))
+            });
+            if !folders.is_empty() {
+                submenu = submenu.separator();
+            }
+            let new_group_state = create_state.clone();
+            submenu.item(
+                PopupMenuItem::new("Create New Group")
+                    .icon(menu_icon(IconName::Plus))
+                    .on_click(move |_, window, cx| {
+                        open_section_name_dialog(
+                            new_group_state.clone(),
+                            SectionNameTarget::New,
+                            window,
+                            cx,
+                        );
+                    }),
+            )
+        },
+    );
     if current.is_some() {
         let remove_state = context.state.clone();
         let remove_id = target.id.clone();

@@ -31,13 +31,89 @@ const THEME_FILE_SETTLE: Duration = Duration::from_millis(150);
 pub fn install(store: &Store, cx: &mut App) {
     // Before the settings load: the saved scheme may be a custom one.
     theme::custom::apply_sources(theme::custom::read_sources());
-    let settings = appearance::load(store);
+    let mut settings = appearance::load(store);
+    let primary_id = store::account::process().name();
+    if let Some(choice) = account_theme_override(primary_id) {
+        settings.theme = choice;
+    }
     let system = system_theme(cx.window_appearance());
     theme::activate_scheme(settings.color_scheme);
     theme::set_active_shade(settings.theme.shade(system));
     apply_font_choice(settings.font, cx);
     zoom::set_factor(settings.zoom);
     cx.set_global(ActiveAppearance { settings, system });
+}
+
+fn account_theme_override(account_id: Option<&str>) -> Option<ThemeChoice> {
+    let reg = app_base::accounts_registry::load();
+    match reg.theme_for(account_id)? {
+        "light" => Some(ThemeChoice::Light),
+        "dark" => Some(ThemeChoice::Dark),
+        "system" => Some(ThemeChoice::System),
+        _ => None,
+    }
+}
+
+pub fn theme_choice_key(choice: ThemeChoice) -> &'static str {
+    match choice {
+        ThemeChoice::System => "system",
+        ThemeChoice::Light => "light",
+        ThemeChoice::Dark => "dark",
+    }
+}
+
+pub fn effective_account_theme(account_id: Option<&str>, cx: &App) -> ThemeChoice {
+    if let Some(choice) = account_theme_override(account_id) {
+        return choice;
+    }
+    if let Some(state) = crate::loaded_accounts::state_for(account_id, cx) {
+        return appearance::load(&state.read(cx).store).theme;
+    }
+    ThemeChoice::System
+}
+
+/// Switches the active global appearance to the given account's `Store` + registry theme.
+pub fn switch_to_account(store: &Store, account_id: Option<&str>, cx: &mut App) {
+    let mut settings = appearance::load(store);
+    if let Some(choice) = account_theme_override(account_id) {
+        settings.theme = choice;
+    }
+    apply_font_choice(settings.font, cx);
+    zoom::set_factor(settings.zoom);
+    store_settings_in_memory(settings, cx);
+    restyle(cx);
+}
+
+/// Updates a specific account's theme preference (persisted in `accounts_registry` and its `Store`
+/// if loaded) and applies it immediately if that account is currently shown.
+pub fn set_account_theme(account_id: Option<&str>, choice: ThemeChoice, cx: &mut App) {
+    let mut reg = app_base::accounts_registry::load();
+    if reg.set_theme(account_id, Some(theme_choice_key(choice).to_owned())) {
+        let _ = app_base::accounts_registry::save(&reg);
+    }
+    let active_id = crate::loaded_accounts::shown_id(cx);
+    let is_active = active_id.as_deref() == account_id;
+    if let Some(state) = crate::loaded_accounts::state_for(account_id, cx) {
+        let store = state.read(cx).store.clone();
+        let settings = AppearanceSettings {
+            theme: choice,
+            ..appearance::load(&store)
+        };
+        appearance::save(&store, &settings);
+        if is_active {
+            store_settings_in_memory(settings, cx);
+            restyle(cx);
+            return;
+        }
+    }
+    if is_active {
+        let settings = AppearanceSettings {
+            theme: choice,
+            ..current(cx)
+        };
+        store_settings_in_memory(settings, cx);
+        restyle(cx);
+    }
 }
 
 /// Point the theme at the desktop fonts or back at the bundled one. The caller runs
@@ -156,6 +232,12 @@ pub fn set_theme(choice: ThemeChoice, store: &Store, cx: &mut App) {
         ..current(cx)
     };
     store_settings(settings, store, cx);
+    let active_id = crate::loaded_accounts::shown_id(cx)
+        .or_else(|| store::account::process().name().map(str::to_owned));
+    let mut reg = app_base::accounts_registry::load();
+    if reg.set_theme(active_id.as_deref(), Some(theme_choice_key(choice).to_owned())) {
+        let _ = app_base::accounts_registry::save(&reg);
+    }
     restyle(cx);
 }
 

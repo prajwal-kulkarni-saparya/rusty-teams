@@ -411,6 +411,7 @@ pub struct SidebarView {
     _subscription: Subscription,
     _agent_observation: Option<Subscription>,
     _runs_observation: Option<Subscription>,
+    _accounts_observation: Option<Subscription>,
 }
 
 fn preview_text(preview: &Preview) -> Option<(String, bool)> {
@@ -514,6 +515,9 @@ impl SidebarView {
                 cx.notify();
             }
         });
+        let accounts_observation = crate::loaded_accounts::handle(cx).map(|accounts| {
+            cx.subscribe(&accounts, |_, _, _, cx| cx.notify())
+        });
         SidebarView {
             state,
             tab,
@@ -540,6 +544,7 @@ impl SidebarView {
             _subscription: subscription,
             _agent_observation: agent_observation,
             _runs_observation: runs_observation,
+            _accounts_observation: accounts_observation,
         }
     }
 
@@ -722,6 +727,21 @@ impl SidebarView {
         {
             save_collapsed_teams(&self.state.read(cx).store, &self.collapsed_teams);
         }
+    }
+
+    fn create_group_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.state.clone();
+        let read_only = self.state.read(cx).mode.read_only;
+        Button::new("chat-list-create-group")
+            .icon(IconName::Folder)
+            .ghost()
+            .size(px(NEW_CHAT_BUTTON_SIZE))
+            .rounded(px(8.))
+            .disabled(read_only)
+            .tooltip(tr("sidebar.new_section"))
+            .on_click(move |_, window, cx| {
+                open_section_name_dialog(state.clone(), SectionNameTarget::New, window, cx);
+            })
     }
 
     fn new_chat_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1330,7 +1350,11 @@ impl SidebarView {
                     warm_state.update(cx, |state, _| state.warm_chat(&warm_chat_id));
                 }
             })
-            .on_click(move |_, _, cx| {
+            .on_click(move |event, _, cx| {
+                if event.click_count() >= 2 {
+                    super::chat_pop_out::pop_out_chat(&state, &chat_id, cx);
+                    return;
+                }
                 let selection = Selection::Chat(chat_id.clone());
                 state.update(cx, |state, cx| state.select(selection, cx));
             })
@@ -2530,7 +2554,8 @@ impl SidebarView {
                 let active = entry.matches(current_id.as_deref());
                 let launch_id = entry.id.clone();
                 let initials = account_initials(&entry.display_name);
-                let label = entry.display_name.clone();
+                let unread = crate::loaded_accounts::unread_count_for(entry.id.as_deref(), cx);
+                let label = format!("{} ({unread})", entry.display_name);
                 let dot_color = rgb(entry.color);
                 let tooltip_text = if active {
                     format!("{} (Active)", entry.display_name)
@@ -2662,6 +2687,7 @@ impl Render for SidebarView {
                     .child(
                         page_header(&self.tab.title())
                             .child(self.chat_list_menu_button(cx))
+                            .child(self.create_group_button(cx))
                             .child(self.filter_toggle_button(cx))
                             .child(self.new_chat_button(cx)),
                     )

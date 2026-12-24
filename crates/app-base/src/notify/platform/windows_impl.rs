@@ -27,16 +27,16 @@ use windows::Win32::UI::Shell::{
     QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, DestroyIcon, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO,
-    FlashWindowEx, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICONINFO, IsIconic,
-    IsWindowVisible, LWA_ALPHA, SM_CXSMICON, SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_RESTORE,
-    SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WM_SETICON,
-    WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
-    WS_THICKFRAME,
+    CreateIconIndirect, DestroyIcon, EnumWindows, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY,
+    FLASHWINFO, FlashWindowEx, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HICON, HWND_NOTOPMOST, HWND_TOPMOST,
+    ICON_BIG, ICON_SMALL, ICONINFO, IsIconic, IsWindowVisible, LWA_ALPHA, SM_CXSMICON,
+    SPI_GETCLIENTAREAANIMATION, SW_HIDE, SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, WDA_EXCLUDEFROMCAPTURE, WM_SETICON, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
@@ -419,10 +419,52 @@ pub fn share_geometry(kind: ShareKind, id: u64) -> Option<ShareGeometry> {
 
 pub fn system_quiet() -> bool {
     let state = unsafe { SHQueryUserNotificationState() };
-    matches!(
+    let quns_quiet = matches!(
         state,
         Ok(QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE | QUNS_QUIET_TIME)
-    )
+    );
+    quns_quiet || desktop_screen_share_bar_visible()
+}
+
+fn desktop_screen_share_bar_visible() -> bool {
+    unsafe extern "system" fn enum_proc(window: HWND, lparam: LPARAM) -> BOOL {
+        unsafe {
+            if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() {
+                return BOOL(1);
+            }
+            let len = GetWindowTextLengthW(window);
+            if len <= 0 || len > 512 {
+                return BOOL(1);
+            }
+            let mut buf = vec![0u16; (len + 1) as usize];
+            let read = GetWindowTextW(window, &mut buf);
+            if read <= 0 {
+                return BOOL(1);
+            }
+            let title = String::from_utf16_lossy(&buf[..read as usize]).to_ascii_lowercase();
+            if is_screen_sharing_indicator_title(&title) {
+                *(lparam.0 as *mut bool) = true;
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+    }
+
+    let mut found = false;
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut found as *mut bool as isize));
+    }
+    found
+}
+
+fn is_screen_sharing_indicator_title(title_lower: &str) -> bool {
+    title_lower.contains("is sharing your screen")
+        || title_lower.contains("is sharing a window")
+        || title_lower.contains("is sharing a tab")
+        || title_lower.contains("you are screen sharing")
+        || title_lower.contains("you are sharing screen")
+        || title_lower == "screen sharing"
+        || title_lower.starts_with("screen sharing |")
 }
 
 pub fn restore_and_raise(handle: NativeHandle) {

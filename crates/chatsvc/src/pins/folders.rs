@@ -186,10 +186,13 @@ fn place_actions(
         }
         return Ok(vec![reorder_items(target_folder_id, order)]);
     }
-    let mut actions = vec![add_item(target_folder_id, conversation_id, index)];
-    if let Some(current) = state.containing(conversation_id) {
+    let mut actions = Vec::new();
+    if let Some(current) = state.containing(conversation_id)
+        && current.id != target_folder_id
+    {
         actions.push(remove_item(&current.id, conversation_id));
     }
+    actions.push(add_item(target_folder_id, conversation_id, index));
     Ok(actions)
 }
 
@@ -435,7 +438,11 @@ impl<T: CsaTransport> Pins<T> {
                     };
                 }
                 412 => return Err(Error::VersionConflict),
-                400 if error_code(&answer.body).is_some_and(|code| NO_OP_CODES.contains(&code)) => {
+                400 if error_code(&answer.body).is_some_and(|code| {
+                    NO_OP_CODES.contains(&code)
+                        || code == "ItemAlreadyExists"
+                        || code == "FolderItemAlreadyExists"
+                }) => {
                     return self.folders().await;
                 }
                 _ => return Err(api_error(&answer)),

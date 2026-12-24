@@ -712,14 +712,34 @@ impl NotificationCenter {
         let call = self.calls.read(cx).call.as_ref();
         let in_call = in_call(server_in_call, call.map(|call| &call.model));
         let paused = state.notifications_paused(chrono::Utc::now());
+        let quiet = platform::system_quiet() || self.any_account_screen_sharing(cx);
         Environment {
             chat_in_foreground: selected && self.main_window_active(cx),
-            system_quiet: platform::system_quiet(),
+            system_quiet: quiet,
             own_do_not_disturb,
             paused,
             own_busy,
             in_call,
         }
+    }
+
+    fn any_account_screen_sharing(&self, cx: &App) -> bool {
+        let active_sharing = self
+            .calls
+            .read(cx)
+            .call
+            .as_ref()
+            .is_some_and(|call| call.model.screen_sharer.is_some());
+        if active_sharing {
+            return true;
+        }
+        crate::loaded_accounts::all_states(cx).iter().any(|state| {
+            state
+                .read(cx)
+                .call
+                .as_ref()
+                .is_some_and(|call| call.model.screen_sharer.is_some())
+        })
     }
 
     fn main_window_active(&self, cx: &mut Context<Self>) -> bool {
@@ -1044,6 +1064,9 @@ impl NotificationCenter {
     }
 
     fn call_toasts(&self, cx: &App) -> Vec<(CallToast, f32)> {
+        if platform::system_quiet() || self.any_account_screen_sharing(cx) {
+            return Vec::new();
+        }
         let in_call = self.calls.read(cx).call.is_some();
         let state = self.home.read(cx);
         let rings = state
@@ -1395,19 +1418,23 @@ impl NotificationCenter {
     }
 
     fn reminders_quiet(&self, cx: &App) -> bool {
-        platform::system_quiet() || own_do_not_disturb(self.app.read(cx))
+        platform::system_quiet()
+            || self.any_account_screen_sharing(cx)
+            || own_do_not_disturb(self.app.read(cx))
     }
 
     fn on_rings_changed(&mut self, cx: &mut Context<Self>) {
         let ringing = self.home.read(cx).rings.is_ringing();
+        let quiet = platform::system_quiet() || self.any_account_screen_sharing(cx);
         if ringing
+            && !quiet
             && !self.main_window_active(cx)
             && let Some(native) = self.main_native
         {
             platform::flash(native);
         }
         self.sync_windows(cx);
-        self.sync_ring_tone(ringing, cx);
+        self.sync_ring_tone(ringing && !quiet, cx);
         cx.notify();
     }
 

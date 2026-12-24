@@ -33,6 +33,9 @@ pub struct AccountEntry {
     /// `true` once the user explicitly set or renamed the label; `false` allows auto-naming from the email domain.
     #[serde(default)]
     pub custom_name: bool,
+    /// Optional per-account theme override (`"system"`, `"light"`, or `"dark"`).
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 fn default_color() -> u32 {
@@ -62,6 +65,7 @@ impl AccountsRegistry {
                     display_name: "Primary".to_owned(),
                     color: PALETTE[0],
                     custom_name: false,
+                    theme: None,
                 },
             );
         }
@@ -100,6 +104,7 @@ impl AccountsRegistry {
             display_name: label,
             color: self.next_color(),
             custom_name,
+            theme: None,
         };
         self.accounts.push(entry.clone());
         Ok(entry)
@@ -136,6 +141,26 @@ impl AccountsRegistry {
         }
         entry.display_name = domain;
         true
+    }
+
+    /// Sets the per-account theme preference (`"system"`, `"light"`, or `"dark"`).
+    pub fn set_theme(&mut self, id: Option<&str>, theme: Option<String>) -> bool {
+        self.ensure_default();
+        let Some(entry) = self.accounts.iter_mut().find(|entry| entry.matches(id)) else {
+            return false;
+        };
+        if entry.theme == theme {
+            return false;
+        }
+        entry.theme = theme;
+        true
+    }
+
+    pub fn theme_for(&self, id: Option<&str>) -> Option<&str> {
+        self.accounts
+            .iter()
+            .find(|entry| entry.matches(id))
+            .and_then(|entry| entry.theme.as_deref())
     }
 
     /// Removes a named account from the registry. The default account cannot be removed.
@@ -253,6 +278,7 @@ pub fn load() -> AccountsRegistry {
             display_name: current.to_owned(),
             color: registry.next_color(),
             custom_name: false,
+            theme: None,
         });
         let _ = save_to(&path, &registry);
     }

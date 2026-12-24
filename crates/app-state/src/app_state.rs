@@ -887,6 +887,10 @@ impl AppState {
         !changed.is_empty()
     }
 
+    pub fn total_unread_count(&self) -> u32 {
+        self.directory.unread_counts.values().copied().sum()
+    }
+
     pub fn reload_directory(&mut self) {
         self.reload_directory_without_unread();
         let unread = crate::sidebar_load::unread_of(self.engine.as_deref(), &self.sidebar.chats);
@@ -2434,15 +2438,15 @@ fn save_section_change(
     }
 }
 
-/// Whether the save failed; the error text can hold folder ids, so it isn't logged.
+/// Whether the save failed; logs the underlying reason without exposing folder ids to the UI toast.
 fn section_change_failed(
     saved: Result<Result<(), String>, tokio::sync::oneshot::error::RecvError>,
 ) -> bool {
     match saved {
         Ok(Ok(())) => false,
-        Ok(Err(_)) => {
-            log::warn!("section change failed");
-            crate::diagnostics::record("section change: not saved");
+        Ok(Err(error)) => {
+            log::warn!("section change failed: {error}");
+            crate::diagnostics::record(format!("section change: not saved ({error})"));
             true
         }
         Err(_) => true,
