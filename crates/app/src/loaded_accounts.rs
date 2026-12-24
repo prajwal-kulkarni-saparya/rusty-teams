@@ -155,7 +155,8 @@ impl LoadedAccounts {
             cx.emit(AppEvent::Status);
             cx.notify();
         });
-        crate::active_appearance::switch_to_account(&target.read(cx).store, id.as_deref(), cx);
+        let target_store = target.read(cx).store.clone();
+        crate::active_appearance::switch_to_account(&target_store, id.as_deref(), cx);
         cx.set_global(AppHandle(target.clone()));
         if let Some(center) = crate::views::shell::notification_center(cx) {
             center.update(cx, |center, cx| center.show(&target, cx));

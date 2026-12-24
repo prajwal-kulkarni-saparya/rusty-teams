@@ -159,9 +159,19 @@ impl AccountsView {
         let theme_id = entry.id.clone();
         let current_theme = crate::active_appearance::effective_account_theme(theme_id.as_deref(), cx);
         let (theme_label, next_theme) = match current_theme {
-            crate::appearance::ThemeChoice::System => ("Theme: System", crate::appearance::ThemeChoice::Light),
-            crate::appearance::ThemeChoice::Light => ("Theme: Light", crate::appearance::ThemeChoice::Dark),
-            crate::appearance::ThemeChoice::Dark => ("Theme: Dark", crate::appearance::ThemeChoice::System),
+            crate::appearance::ThemeChoice::FollowOperatingSystem => {
+                ("Theme: System", crate::appearance::ThemeChoice::Light)
+            }
+            crate::appearance::ThemeChoice::Light => {
+                ("Theme: Light", crate::appearance::ThemeChoice::Dark)
+            }
+            crate::appearance::ThemeChoice::Dark => {
+                ("Theme: Dark", crate::appearance::ThemeChoice::HighContrast)
+            }
+            crate::appearance::ThemeChoice::HighContrast => (
+                "Theme: Contrast",
+                crate::appearance::ThemeChoice::FollowOperatingSystem,
+            ),
         };
         let mut controls = h_flex()
             .gap(px(6.))

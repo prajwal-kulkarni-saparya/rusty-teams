@@ -1,8 +1,8 @@
 1 ICON "teams-fast.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,11,11,0
-PRODUCTVERSION 0,11,11,0
+FILEVERSION 0,11,12,0
+PRODUCTVERSION 0,11,12,0
 {
   BLOCK "StringFileInfo"
   {
@@ -10,8 +10,8 @@ PRODUCTVERSION 0,11,11,0
     {
       VALUE "ProductName", "Saparya Teams"
       VALUE "FileDescription", "Saparya Teams"
-      VALUE "FileVersion", "0.11.11.0"
-      VALUE "ProductVersion", "0.11.11.0"
+      VALUE "FileVersion", "0.11.12.0"
+      VALUE "ProductVersion", "0.11.12.0"
     }
   }
   BLOCK "VarFileInfo"

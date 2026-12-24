@@ -46,20 +46,11 @@ pub fn install(store: &Store, cx: &mut App) {
 
 fn account_theme_override(account_id: Option<&str>) -> Option<ThemeChoice> {
     let reg = app_base::accounts_registry::load();
-    match reg.theme_for(account_id)? {
-        "light" => Some(ThemeChoice::Light),
-        "dark" => Some(ThemeChoice::Dark),
-        "system" => Some(ThemeChoice::System),
+    let key = reg.theme_for(account_id)?;
+    ThemeChoice::from_key(key).or_else(|| match key {
+        "system" => Some(ThemeChoice::FollowOperatingSystem),
         _ => None,
-    }
-}
-
-pub fn theme_choice_key(choice: ThemeChoice) -> &'static str {
-    match choice {
-        ThemeChoice::System => "system",
-        ThemeChoice::Light => "light",
-        ThemeChoice::Dark => "dark",
-    }
+    })
 }
 
 pub fn effective_account_theme(account_id: Option<&str>, cx: &App) -> ThemeChoice {
@@ -69,7 +60,7 @@ pub fn effective_account_theme(account_id: Option<&str>, cx: &App) -> ThemeChoic
     if let Some(state) = crate::loaded_accounts::state_for(account_id, cx) {
         return appearance::load(&state.read(cx).store).theme;
     }
-    ThemeChoice::System
+    AppearanceSettings::default().theme
 }
 
 /// Switches the active global appearance to the given account's `Store` + registry theme.
@@ -88,7 +79,7 @@ pub fn switch_to_account(store: &Store, account_id: Option<&str>, cx: &mut App) 
 /// if loaded) and applies it immediately if that account is currently shown.
 pub fn set_account_theme(account_id: Option<&str>, choice: ThemeChoice, cx: &mut App) {
     let mut reg = app_base::accounts_registry::load();
-    if reg.set_theme(account_id, Some(theme_choice_key(choice).to_owned())) {
+    if reg.set_theme(account_id, Some(choice.key().to_owned())) {
         let _ = app_base::accounts_registry::save(&reg);
     }
     let active_id = crate::loaded_accounts::shown_id(cx);
@@ -235,7 +226,7 @@ pub fn set_theme(choice: ThemeChoice, store: &Store, cx: &mut App) {
     let active_id = crate::loaded_accounts::shown_id(cx)
         .or_else(|| store::account::process().name().map(str::to_owned));
     let mut reg = app_base::accounts_registry::load();
-    if reg.set_theme(active_id.as_deref(), Some(theme_choice_key(choice).to_owned())) {
+    if reg.set_theme(active_id.as_deref(), Some(choice.key().to_owned())) {
         let _ = app_base::accounts_registry::save(&reg);
     }
     restyle(cx);
