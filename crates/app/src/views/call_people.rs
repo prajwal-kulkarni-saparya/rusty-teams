@@ -45,8 +45,18 @@ fn dark_text() -> Hsla {
     hsla(0., 0., 0.08, 1.)
 }
 
-pub fn people_button(app: &Entity<AppState>, open: bool, raised_hands: usize) -> Stateful<Div> {
+pub fn people_button(
+    app: &Entity<AppState>,
+    open: bool,
+    raised_hands: usize,
+    participant_count: usize,
+) -> Stateful<Div> {
     let app = app.clone();
+    let badge_count = if raised_hands > 0 {
+        raised_hands
+    } else {
+        participant_count
+    };
     tool_face(
         "call-people",
         IconName::Users,
@@ -62,9 +72,10 @@ pub fn people_button(app: &Entity<AppState>, open: bool, raised_hands: usize) ->
         })
         .build(window, cx)
     })
-    .when(raised_hands > 0, |button| {
+    .when(badge_count > 0, |button| {
         button.child(
-            corner_badge(Corner::TopRight, 4.).child(count_badge(raised_hands as u32, false)),
+            corner_badge(Corner::TopRight, 4.)
+                .child(count_badge(badge_count as u32, raised_hands > 0)),
         )
     })
     .on_click(move |_, _, cx| app.update(cx, |state, cx| state.toggle_call_people(cx)))
