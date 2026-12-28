@@ -466,6 +466,7 @@ impl AppState {
 
     /// Teams offers no file attachments in a chat with people from another organization.
     pub fn chat_has_external_member(&self, chat_id: &str) -> bool {
+        let own_id = self.directory.me.as_ref().map(|me| me.user_id.as_str());
         self.sidebar
             .chats
             .iter()
@@ -475,6 +476,7 @@ impl AppState {
                     member
                         .user_id
                         .as_deref()
+                        .filter(|user_id| Some(*user_id) != own_id)
                         .is_some_and(|user_id| self.directory.is_external(user_id))
                 })
             })
