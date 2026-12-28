@@ -556,7 +556,12 @@ fn default_export_filename(chat_title: &str, start: &str, end: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use store::MessageRecord;
+
+    use super::{
+        MemberOption, format_export_txt, html_to_plain_text, message_matches_members,
+        parse_date_range,
+    };
 
     #[test]
     fn parses_valid_and_invalid_date_ranges() {
