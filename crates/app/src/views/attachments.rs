@@ -383,6 +383,32 @@ fn file_view(
         .and_then(|actions| actions.states.get(index))
         .and_then(Option::as_ref);
     let progress = downloads::progress_fraction(state);
+    let open_desktop_button = match state {
+        Some(DownloadState::Saved(path)) if path.exists() && is_safe_desktop_open(path) => {
+            let path = path.clone();
+            Some(
+                div()
+                    .id(SharedString::from(format!("{id}-open-desktop")))
+                    .size(px(SAVE_BUTTON_SIZE))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|btn| btn.bg(theme::popup_hover()))
+                    .tooltip(|window, cx| {
+                        Tooltip::new("Open with Desktop App").build(window, cx)
+                    })
+                    .child(icon(IconName::ExternalLink, 14., theme::accent_text()))
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        cx.open_with_system(&path);
+                    }),
+            )
+        }
+        _ => None,
+    };
     let button = actions
         .filter(|_| !card.open_url.is_empty() && card.kind != FileKind::Loop)
         .map(|actions| save_button(state, format!("{id}-save"), index, actions.activate.clone()));
@@ -414,6 +440,7 @@ fn file_view(
                 ),
         )
         .child(icon(IconName::ExternalLink, 14., theme::text_muted()))
+        .children(open_desktop_button)
         .children(button);
     v_flex()
         .id(ElementId::Name(id.into()))
@@ -640,6 +667,36 @@ pub fn attachments_view(
                     directory,
                 )
             })),
+    )
+}
+
+fn is_safe_desktop_open(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    !matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "exe"
+            | "msi"
+            | "bat"
+            | "cmd"
+            | "ps1"
+            | "vbs"
+            | "vbe"
+            | "js"
+            | "jse"
+            | "wsf"
+            | "wsh"
+            | "scr"
+            | "com"
+            | "pif"
+            | "hta"
+            | "cpl"
+            | "msc"
+            | "reg"
+            | "lnk"
+            | "dll"
+            | "sys"
     )
 }
 
