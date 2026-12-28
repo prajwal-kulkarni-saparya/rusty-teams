@@ -450,7 +450,7 @@ mod tests {
         ui.state.send_replace(ready(&[
             (App::Teams, "https://teams.cloud.microsoft/v2/"),
             (
-                App::Outlook,
+                App::Personal,
                 "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
             ),
         ]));

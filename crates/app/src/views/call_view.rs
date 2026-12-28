@@ -1731,7 +1731,7 @@ pub fn render_call_view(
             row.child(chat_button(app, call.chat_open, state.call_chat_unread()))
         })
         .when(shows_people, |row| {
-            let participant_count = crate::call::people_sections(model).in_meeting.len();
+            let participant_count = crate::call::people_sections(model).count;
             row.child(people_button(
                 app,
                 call.people_open,

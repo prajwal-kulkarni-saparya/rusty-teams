@@ -1804,7 +1804,8 @@ impl NotificationCenter {
                 .and_then(|chat| chat.last_read_at.filter(|_| !chat.unread))
         });
         for incoming in self.urgent_repeats.due(Utc::now()) {
-            let environment = self.environment_for(source, &incoming.conversation_id, cx);
+            let source = self.org_of_conversation(&incoming.conversation_id, cx);
+            let environment = self.environment_for(&source, &incoming.conversation_id, cx);
             if environment.chat_in_foreground {
                 self.urgent_repeats
                     .stop_conversation(&incoming.conversation_id);
@@ -1815,7 +1816,6 @@ impl NotificationCenter {
             if decision.toast {
                 self.stack.remove_conversation(&incoming.conversation_id);
             }
-            let source = self.org_of_conversation(&incoming.conversation_id, cx);
             self.present(&source, &incoming, decision, cx);
             if should_flash(&self.settings, decision.toast, self.main_window_active(cx))
                 && let Some(native) = self.main_native
@@ -2574,7 +2574,7 @@ impl NotificationCenter {
         }
         if crate::views::chat_pop_out::focus_if_open(target_app, conversation_id, cx) {
             if !message_id.is_empty() {
-                let selection = Selection::Chat(conversation_id.to_owned());
+                let selection = crate::app_state::Selection::Chat(conversation_id.to_owned());
                 target_app.update(cx, |state, cx| {
                     state.jump_to_message(selection, message_id, cx);
                 });
