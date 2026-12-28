@@ -186,13 +186,12 @@ fn place_actions(
         }
         return Ok(vec![reorder_items(target_folder_id, order)]);
     }
-    let mut actions = Vec::new();
+    let mut actions = vec![add_item(target_folder_id, conversation_id, index)];
     if let Some(current) = state.containing(conversation_id)
         && current.id != target_folder_id
     {
         actions.push(remove_item(&current.id, conversation_id));
     }
-    actions.push(add_item(target_folder_id, conversation_id, index));
     Ok(actions)
 }
 
