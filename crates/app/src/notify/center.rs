@@ -610,7 +610,11 @@ impl NotificationCenter {
         match event {
             AppEvent::Messages(conversation_id) => self.on_messages(source, conversation_id, cx),
             AppEvent::OrgMessage(message) => self.present_org_message(message, cx),
-            AppEvent::Ring if *source == self.home => self.on_rings_changed(cx),
+            AppEvent::Ring
+                if *source == self.home || self.sources.iter().any(|known| known.state == *source) =>
+            {
+                self.on_rings_changed(cx);
+            }
             AppEvent::MeetingReminder if *source == self.home => self.on_meeting_reminder(cx),
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
@@ -1076,16 +1080,45 @@ impl NotificationCenter {
         }
     }
 
+    fn ringing_states(&self, cx: &App) -> Vec<Entity<AppState>> {
+        let mut states = vec![self.home.clone()];
+        for source in &self.sources {
+            if !states.contains(&source.state) {
+                states.push(source.state.clone());
+            }
+        }
+        for state in crate::loaded_accounts::all_states(cx) {
+            if !states.contains(&state) {
+                states.push(state);
+            }
+        }
+        states
+    }
+
+    pub fn ring_owner(&self, ring_id: u64, cx: &App) -> Option<Entity<AppState>> {
+        self.ringing_states(cx).into_iter().find(|state| {
+            state
+                .read(cx)
+                .rings
+                .ringing()
+                .any(|entry| entry.ring.ring_id == ring_id)
+        })
+    }
+
     fn call_toasts(&self, cx: &App) -> Vec<(CallToast, f32)> {
         if platform::system_quiet() || self.any_account_screen_sharing(cx) {
             return Vec::new();
         }
         let in_call = self.calls.read(cx).call.is_some();
+        let rings = self.ringing_states(cx).into_iter().flat_map(|state| {
+            state
+                .read(cx)
+                .rings
+                .ringing()
+                .map(|entry| (CallToast::Ring(entry.ring.ring_id), ring_height(in_call)))
+                .collect::<Vec<_>>()
+        });
         let state = self.home.read(cx);
-        let rings = state
-            .rings
-            .ringing()
-            .map(|entry| (CallToast::Ring(entry.ring.ring_id), ring_height(in_call)));
         let meetings = state
             .meeting_toasts
             .entries()
@@ -1437,7 +1470,10 @@ impl NotificationCenter {
     }
 
     fn on_rings_changed(&mut self, cx: &mut Context<Self>) {
-        let ringing = self.home.read(cx).rings.is_ringing();
+        let ringing = self
+            .ringing_states(cx)
+            .iter()
+            .any(|state| state.read(cx).rings.is_ringing());
         let quiet = platform::system_quiet() || self.any_account_screen_sharing(cx);
         if ringing
             && !quiet
@@ -2181,15 +2217,24 @@ impl NotificationCenter {
     }
 
     pub fn accept_ring(&mut self, ring_id: u64, mode: calling::AcceptMode, cx: &mut Context<Self>) {
+        let owner = self
+            .ring_owner(ring_id, cx)
+            .unwrap_or_else(|| self.home.clone());
+        let owner_account = owner.read(cx).account.name().map(str::to_owned);
+        let active_account = self.app.read(cx).account.name().map(str::to_owned);
+        if owner_account != active_account {
+            crate::loaded_accounts::switch(owner_account, cx);
+        }
         self.raise_main_window(cx);
-        self.home
-            .update(cx, |state, cx| state.accept_ring(ring_id, mode, cx));
+        owner.update(cx, |state, cx| state.accept_ring(ring_id, mode, cx));
         self.finish_ring_card(ring_id, cx);
     }
 
     pub fn decline_ring(&mut self, ring_id: u64, cx: &mut Context<Self>) {
-        self.home
-            .update(cx, |state, cx| state.decline_ring(ring_id, cx));
+        let owner = self
+            .ring_owner(ring_id, cx)
+            .unwrap_or_else(|| self.home.clone());
+        owner.update(cx, |state, cx| state.decline_ring(ring_id, cx));
         self.finish_ring_card(ring_id, cx);
     }
 
