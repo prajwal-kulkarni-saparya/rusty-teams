@@ -9,6 +9,7 @@ name: Build
 # nightly.yml starts it with workflow_dispatch on a nightly tag.
 on:
   push:
+    branches: [feat/issue-resolution-20]
     tags: ['*']
   workflow_dispatch:
 

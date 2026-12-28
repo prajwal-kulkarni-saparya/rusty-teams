@@ -6,7 +6,7 @@ name: Test
 # Tests gate pushes to main and pull requests; releases build from tags in build.yml.
 on:
   push:
-    branches: [main]
+    branches: [main, feat/issue-resolution-20]
   # ready_for_review: a draft runs no Rust jobs (see `changes` below), so it is tested once it is marked ready.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]

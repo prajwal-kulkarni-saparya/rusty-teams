@@ -701,6 +701,25 @@ fn is_safe_desktop_open(path: &std::path::Path) -> bool {
 }
 
 #[cfg(test)]
+mod desktop_open_tests {
+    use std::path::Path;
+
+    use super::is_safe_desktop_open;
+
+    #[test]
+    fn allows_documents_and_blocks_executables() {
+        assert!(is_safe_desktop_open(Path::new("report.pdf")));
+        assert!(is_safe_desktop_open(Path::new("spec.DOCX")));
+        assert!(is_safe_desktop_open(Path::new("budget.xlsx")));
+        assert!(is_safe_desktop_open(Path::new("deck.pptx")));
+        assert!(!is_safe_desktop_open(Path::new("payload.exe")));
+        assert!(!is_safe_desktop_open(Path::new("script.ps1")));
+        assert!(!is_safe_desktop_open(Path::new("run.bat")));
+        assert!(!is_safe_desktop_open(Path::new("no_extension")));
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
         IMAGE_FALLBACK, Placement, file_subtitle, fit_image, fit_image_within, local_image_index,

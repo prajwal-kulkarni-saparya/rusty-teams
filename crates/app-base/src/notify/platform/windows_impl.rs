@@ -689,3 +689,22 @@ pub fn animations_enabled() -> bool {
     };
     read.is_err() || enabled.as_bool()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::is_screen_sharing_indicator_title;
+
+    #[test]
+    fn matches_known_screen_share_bars_without_false_positives() {
+        assert!(is_screen_sharing_indicator_title(
+            "meet.google.com is sharing your screen."
+        ));
+        assert!(is_screen_sharing_indicator_title(
+            "teams.microsoft.com is sharing a window"
+        ));
+        assert!(is_screen_sharing_indicator_title("you are screen sharing"));
+        assert!(is_screen_sharing_indicator_title("screen sharing"));
+        assert!(!is_screen_sharing_indicator_title("google meet - chrome"));
+        assert!(!is_screen_sharing_indicator_title("saparya teams"));
+    }
+}
