@@ -27,6 +27,7 @@ pub struct LoadedAccounts {
     demo: bool,
     accounts: Vec<(Option<String>, Entity<AppState>)>,
     shown_id: Option<String>,
+    previous_id: Option<String>,
     shown: Entity<AppState>,
     presences: Vec<presence_link::Unregister>,
 }
@@ -56,7 +57,8 @@ pub fn install(
             user_input,
             demo,
             accounts: vec![(initial_id.clone(), initial_state.clone())],
-            shown_id: initial_id,
+            shown_id: initial_id.clone(),
+            previous_id: initial_id,
             shown: initial_state,
             presences: Vec::new(),
         }
@@ -77,6 +79,15 @@ pub fn switch(id: Option<String>, cx: &mut App) {
         return;
     };
     accounts.update(cx, |accounts, cx| accounts.show(id, cx));
+}
+
+/// Cancels an in-progress secondary account addition, removing it from the registry and
+/// returning to the previously active account.
+pub fn cancel_add_account(id: &str, cx: &mut App) {
+    let Some(accounts) = handle(cx) else {
+        return;
+    };
+    accounts.update(cx, |accounts, cx| accounts.cancel_add(id, cx));
 }
 
 /// Returns the account ID currently shown in the main window (if `LoadedAccounts` is active).
@@ -144,6 +155,7 @@ impl LoadedAccounts {
         };
 
         let previous = std::mem::replace(&mut self.shown, target.clone());
+        self.previous_id = self.shown_id.clone();
         self.shown_id = id.clone();
 
         previous.update(cx, |state, cx| {
@@ -224,6 +236,47 @@ impl LoadedAccounts {
         .detach();
         self.accounts.push((id, state.clone()));
         Some(state)
+    }
+
+    fn cancel_add(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some((_, state)) = self
+            .accounts
+            .iter()
+            .find(|(known_id, _)| known_id.as_deref() == Some(id))
+            .cloned()
+        {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            state.update(cx, |s, _| {
+                if let Some(browser) = &s.browser {
+                    browser.stop();
+                }
+            });
+            #[cfg(windows)]
+            let _ = state;
+        }
+        self.accounts
+            .retain(|(known_id, _)| known_id.as_deref() != Some(id));
+        let mut reg = app_base::accounts_registry::load();
+        if reg.remove_account(id) {
+            let _ = app_base::accounts_registry::save(&reg);
+        }
+        if let Ok(account) = Account::named(id) {
+            if let Some(dir) = account.data_local_dir() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+        let return_to = self
+            .previous_id
+            .clone()
+            .filter(|prev| prev != id)
+            .filter(|prev| {
+                self.accounts
+                    .iter()
+                    .any(|(known_id, _)| known_id.as_deref() == Some(prev.as_str()))
+            });
+        if self.shown_id.as_deref() == Some(id) {
+            self.show(return_to, cx);
+        }
     }
 
     fn reopen_account(&mut self, id: Option<String>, cx: &mut Context<Self>) {

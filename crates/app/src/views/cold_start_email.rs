@@ -9,7 +9,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable as _, v_flex};
+use gpui_kit::component::{Disableable as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::title_bar::{TITLE_BAR_HEIGHT, app_icon_image};
@@ -80,6 +80,31 @@ impl Render for ColdStartEmailPrompt {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let checking = self.checking;
         let app_icon = crate::active_appearance::current(cx).app_icon;
+        let cancel_account = self.app.read(cx).account.name().map(str::to_owned);
+        let mut actions = h_flex()
+            .gap(px(8.))
+            .items_center()
+            .child(
+                Button::new("cold-start-email-submit")
+                    .primary()
+                    .label(if checking {
+                        tr("auth.email_prompt.checking")
+                    } else {
+                        tr("auth.email_prompt.continue")
+                    })
+                    .disabled(checking)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            );
+        if let Some(account_id) = cancel_account {
+            actions = actions.child(
+                Button::new("cold-start-email-cancel")
+                    .label(tr("common.cancel"))
+                    .disabled(checking)
+                    .on_click(move |_, _, cx| {
+                        crate::loaded_accounts::cancel_add_account(&account_id, cx);
+                    }),
+            );
+        }
         v_flex()
             .id("cold-start-email-prompt")
             .debug_selector(|| "shell/email-prompt".into())
@@ -112,16 +137,6 @@ impl Render for ColdStartEmailPrompt {
                     .w(px(FORM_WIDTH))
                     .child(Input::new(&self.input).disabled(checking)),
             )
-            .child(
-                Button::new("cold-start-email-submit")
-                    .primary()
-                    .label(if checking {
-                        tr("auth.email_prompt.checking")
-                    } else {
-                        tr("auth.email_prompt.continue")
-                    })
-                    .disabled(checking)
-                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
-            )
+            .child(actions)
     }
 }
