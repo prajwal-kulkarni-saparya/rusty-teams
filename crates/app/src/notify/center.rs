@@ -697,8 +697,20 @@ impl NotificationCenter {
     }
 
     fn environment(&self, conversation_id: &str, cx: &mut Context<Self>) -> Environment {
-        let state = self.app.read(cx);
-        let selected = !state.conversation_covered
+        let app = self.app.clone();
+        self.environment_for(&app, conversation_id, cx)
+    }
+
+    fn environment_for(
+        &self,
+        source: &Entity<AppState>,
+        conversation_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Environment {
+        let state = source.read(cx);
+        let is_shown_account = *source == self.app;
+        let selected = is_shown_account
+            && !state.conversation_covered
             && state
                 .selection
                 .as_ref()
@@ -776,7 +788,7 @@ impl NotificationCenter {
                 cx,
             )
         });
-        let environment = self.environment(&incoming.conversation_id, cx);
+        let environment = self.environment_for(source, &incoming.conversation_id, cx);
         if !environment.chat_in_foreground && incoming.mentions_me {
             self.unread_mentions
                 .insert(incoming.conversation_id.clone());
@@ -806,7 +818,8 @@ impl NotificationCenter {
         }
         let now = Instant::now();
         let outcome = self.stack.push(incoming, now);
-        let org = (*source != self.app)
+        let same_account = source.read(cx).account.name() == self.app.read(cx).account.name();
+        let org = (*source != self.app && same_account)
             .then(|| source.read(cx).orgs.current().cloned())
             .flatten();
         let source = source.clone();
@@ -1755,7 +1768,7 @@ impl NotificationCenter {
                 .and_then(|chat| chat.last_read_at.filter(|_| !chat.unread))
         });
         for incoming in self.urgent_repeats.due(Utc::now()) {
-            let environment = self.environment(&incoming.conversation_id, cx);
+            let environment = self.environment_for(source, &incoming.conversation_id, cx);
             if environment.chat_in_foreground {
                 self.urgent_repeats
                     .stop_conversation(&incoming.conversation_id);
@@ -2469,23 +2482,27 @@ impl NotificationCenter {
             });
             return;
         }
-        let Some((conversation_id, message_id, proposal_id)) = self.stack.get(id).map(|toast| {
-            (
-                toast.conversation_id.clone(),
-                toast.message_id.clone(),
-                toast
-                    .agent
-                    .as_ref()
-                    .and_then(|agent| agent.proposal_id().map(str::to_owned)),
-            )
-        }) else {
+        let Some((conversation_id, message_id, proposal_id, source)) =
+            self.stack.get(id).map(|toast| {
+                (
+                    toast.conversation_id.clone(),
+                    toast.message_id.clone(),
+                    toast
+                        .agent
+                        .as_ref()
+                        .and_then(|agent| agent.proposal_id().map(str::to_owned)),
+                    toast.source.clone(),
+                )
+            })
+        else {
             return;
         };
         self.drop_toast(id, cx);
         if let Some(proposal_id) = proposal_id {
             agent_api::mark_proposal_seen(&proposal_id, cx);
         }
-        self.open_conversation(&conversation_id, message_id, cx);
+        let target_app = source.unwrap_or_else(|| self.app.clone());
+        self.open_conversation_in(&target_app, &conversation_id, message_id, cx);
     }
 
     fn open_conversation(
@@ -2494,11 +2511,36 @@ impl NotificationCenter {
         message_id: String,
         cx: &mut Context<Self>,
     ) {
+        let app = self.app.clone();
+        self.open_conversation_in(&app, conversation_id, message_id, cx);
+    }
+
+    fn open_conversation_in(
+        &mut self,
+        target_app: &Entity<AppState>,
+        conversation_id: &str,
+        message_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let target_account = target_app.read(cx).account.name().map(str::to_owned);
+        let active_account = self.app.read(cx).account.name().map(str::to_owned);
+        if target_account != active_account {
+            crate::loaded_accounts::switch(target_account, cx);
+        }
+        if crate::views::chat_pop_out::focus_if_open(target_app, conversation_id, cx) {
+            if !message_id.is_empty() {
+                let selection = Selection::Chat(conversation_id.to_owned());
+                target_app.update(cx, |state, cx| {
+                    state.jump_to_message(selection, message_id, cx);
+                });
+            }
+            return;
+        }
         self.raise_main_window(cx);
-        let state = self.app.read(cx);
+        let state = target_app.read(cx);
         let selection = selection_for_or_store(&state.sidebar, &state.store, conversation_id);
         if let Some(selection) = selection {
-            self.app.update(cx, |state, cx| {
+            target_app.update(cx, |state, cx| {
                 if !message_id.is_empty() {
                     state.jump_to_message(selection, message_id, cx);
                 } else if state.selection.as_ref() == Some(&selection) {

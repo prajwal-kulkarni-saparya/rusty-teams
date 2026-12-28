@@ -84,6 +84,27 @@ fn forget(key: &(EntityId, String), cx: &mut App) {
     }
 }
 
+/// Brings an already popped-out chat window for `(app, chat_id)` to the front, returning `true` if found.
+pub fn focus_if_open(app: &Entity<AppState>, chat_id: &str, cx: &mut App) -> bool {
+    let key = (app.entity_id(), chat_id.to_owned());
+    let Some(handle) = cx
+        .try_global::<ChatPopOuts>()
+        .and_then(|pop_outs| pop_outs.windows.get(&key).copied())
+    else {
+        return false;
+    };
+    if handle
+        .update(cx, |_, window, _| window.activate_window())
+        .is_ok()
+    {
+        return true;
+    }
+    if cx.has_global::<ChatPopOuts>() {
+        cx.global_mut::<ChatPopOuts>().windows.remove(&key);
+    }
+    false
+}
+
 pub fn pop_out_chat(app: &Entity<AppState>, chat_id: &str, cx: &mut App) {
     let key = (app.entity_id(), chat_id.to_owned());
     let pop_outs = cx.default_global::<ChatPopOuts>();
