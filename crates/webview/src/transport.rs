@@ -210,8 +210,17 @@ impl Transport for WebViewTransport {
     fn diagnose(&self) -> BoxFuture<'_, Result<Diagnosis>> {
         Box::pin(async move {
             let state = self.state.borrow();
+            let teams_logged_in = state
+                .urls
+                .get(&App::Teams)
+                .is_some_and(|url| !is_login_url(url));
+            let login_pending = if teams_logged_in {
+                false
+            } else {
+                state.urls.values().any(|url| is_login_url(url))
+            };
             Ok(Diagnosis {
-                login_pending: state.urls.values().any(|url| is_login_url(url)),
+                login_pending,
                 app_tab_open: state.ready,
             })
         })
@@ -433,6 +442,20 @@ mod tests {
         let diagnosis = ui.transport.diagnose().await.unwrap();
         assert!(diagnosis.login_pending);
         assert!(diagnosis.app_tab_open);
+    }
+
+    #[tokio::test]
+    async fn teams_logged_in_does_not_report_login_pending_for_sibling() {
+        let ui = fake_ui();
+        ui.state.send_replace(ready(&[
+            (App::Teams, "https://teams.cloud.microsoft/v2/"),
+            (
+                App::Outlook,
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+            ),
+        ]));
+        let diagnosis = ui.transport.diagnose().await.unwrap();
+        assert!(!diagnosis.login_pending);
     }
 
     #[test]
