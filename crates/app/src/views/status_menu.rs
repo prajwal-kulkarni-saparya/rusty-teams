@@ -502,7 +502,6 @@ fn settings_more_menu(
     let call_app = app.clone();
     let zoom_app = app.clone();
     let ring_app = app.clone();
-    let switch_account_app = app.clone();
     let demo = app.read(cx).mode.demo;
     let popup = popup
         .min_w(px(MENU_WIDTH))
@@ -553,19 +552,6 @@ fn settings_more_menu(
         .item(PopupMenuItem::element(move |_, cx| {
             super::window_zoom::menu_row(&zoom_app, cx)
         }));
-    // Clears the persisted account context and relaunches onto the email prompt (ADR 0031).
-    // Hidden in demo mode: the relaunch drops argv and would exit the demo without --demo.
-    let popup = if demo {
-        popup
-    } else {
-        popup.separator().item(
-            PopupMenuItem::new(tr("status_menu.switch_account"))
-                .icon(menu_icon(IconName::LogOut).text_color(theme::red_soft()))
-                .on_click(move |_, _, cx| {
-                    switch_account_app.update(cx, |state, cx| state.switch_account(cx));
-                }),
-        )
-    };
     if !demo {
         return popup;
     }
