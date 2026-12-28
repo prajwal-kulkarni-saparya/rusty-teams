@@ -291,7 +291,45 @@ impl RenderOnce for TitleBarRow {
                 )
             })
             .children(self.account.map(account_pill))
-            .children(self.mode_label.map(mode_pill));
+            .children(self.mode_label.map(mode_pill))
+            .children(crate::loaded_accounts::active_call(cx).map(|call| {
+                let status_label = if call.presenting {
+                    format!("Presenting · {}", call.account_label)
+                } else {
+                    format!("In a call · {}", call.account_label)
+                };
+                let status_color = if call.presenting {
+                    theme::amber()
+                } else {
+                    theme::green()
+                };
+                let end_state = call.state.clone();
+                h_flex()
+                    .flex_none()
+                    .gap(px(6.))
+                    .items_center()
+                    .child(title_pill(status_label, status_color))
+                    .child(
+                        div()
+                            .id("title-bar-end-call")
+                            .flex_none()
+                            .px(px(8.))
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .bg(theme::red())
+                            .text_color(rgb(0xFFFFFF))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .hover(|btn| btn.opacity(0.88))
+                            .child("End Call")
+                            .on_click(move |_, _, cx| {
+                                end_state.update(cx, |state, cx| state.leave_call(cx));
+                            }),
+                    )
+            }));
         let trailing = h_flex()
             .debug_selector(|| "shell/title-bar/trailing".into())
             .flex_none()

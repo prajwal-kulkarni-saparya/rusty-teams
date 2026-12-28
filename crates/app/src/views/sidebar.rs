@@ -2557,7 +2557,19 @@ impl SidebarView {
                 let launch_id = entry.id.clone();
                 let initials = account_initials(&entry.display_name);
                 let unread = crate::loaded_accounts::unread_count_for(entry.id.as_deref(), cx);
-                let label = format!("{} ({unread})", entry.display_name);
+                let active_call = crate::loaded_accounts::active_call(cx);
+                let call_tag = match &active_call {
+                    Some(call) if call.account_id.as_deref() == entry.id.as_deref() => {
+                        if call.presenting {
+                            " · Presenting"
+                        } else {
+                            " · In a call"
+                        }
+                    }
+                    Some(_) => " · In a call",
+                    None => "",
+                };
+                let label = format!("{} ({unread}){call_tag}", entry.display_name);
                 let dot_color = rgb(entry.color);
                 let tooltip_text = if active {
                     format!("{} (Active)", entry.display_name)

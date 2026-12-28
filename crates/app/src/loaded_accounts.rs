@@ -47,7 +47,11 @@ pub fn install(
         cx.subscribe(&initial_state, |_, _, event: &AppEvent, cx| {
             if matches!(
                 event,
-                AppEvent::Sidebar | AppEvent::Directory | AppEvent::Messages(_) | AppEvent::Refresh
+                AppEvent::Sidebar
+                    | AppEvent::Directory
+                    | AppEvent::Messages(_)
+                    | AppEvent::Call
+                    | AppEvent::Refresh
             ) {
                 cx.emit(LoadedAccountsEvent::UnreadChanged);
             }
@@ -111,6 +115,37 @@ pub fn unread_count_for(id: Option<&str>, cx: &App) -> u32 {
     state_for(id, cx)
         .map(|state| state.read(cx).total_unread_count())
         .unwrap_or(0)
+}
+
+/// Summary of an active call across any connected account.
+#[derive(Clone)]
+pub struct ActiveCallBadge {
+    pub account_id: Option<String>,
+    pub account_label: String,
+    pub presenting: bool,
+    pub state: Entity<AppState>,
+}
+
+/// Returns the currently active call across all loaded accounts, if any.
+pub fn active_call(cx: &App) -> Option<ActiveCallBadge> {
+    let accounts = handle(cx)?;
+    let reg = app_base::accounts_registry::load();
+    for (id, state) in &accounts.read(cx).accounts {
+        let app = state.read(cx);
+        if let Some(call) = &app.call {
+            let account_label = reg
+                .display_name_for(id.as_deref())
+                .map(str::to_owned)
+                .unwrap_or_else(|| "Primary".to_owned());
+            return Some(ActiveCallBadge {
+                account_id: id.clone(),
+                account_label,
+                presenting: call.model.screen_sharer.is_some(),
+                state: state.clone(),
+            });
+        }
+    }
+    None
 }
 
 /// Every loaded account's `AppState` (used on quit to flush call reports).
@@ -228,7 +263,11 @@ impl LoadedAccounts {
                 this.reopen_account(relaunch_id.clone(), cx);
             } else if matches!(
                 event,
-                AppEvent::Sidebar | AppEvent::Directory | AppEvent::Messages(_) | AppEvent::Refresh
+                AppEvent::Sidebar
+                    | AppEvent::Directory
+                    | AppEvent::Messages(_)
+                    | AppEvent::Call
+                    | AppEvent::Refresh
             ) {
                 cx.emit(LoadedAccountsEvent::UnreadChanged);
             }
