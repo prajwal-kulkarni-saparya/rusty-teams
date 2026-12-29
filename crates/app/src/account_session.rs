@@ -153,12 +153,15 @@ impl AccountSession {
             open_store(&path)
         };
         #[cfg(windows)]
-        let login_hint = store
+        let already_signed_in = store
             .meta("me_email")
             .ok()
             .flatten()
-            .filter(|email| !email.trim().is_empty())
-            .or_else(|| account_context.typed_email().map(str::to_owned));
+            .is_some_and(|email| !email.trim().is_empty());
+        #[cfg(windows)]
+        let login_hint = (!already_signed_in)
+            .then(|| account_context.typed_email().map(str::to_owned))
+            .flatten();
         AccountSession {
             account,
             mode,
