@@ -172,6 +172,29 @@ jobs:
           name: teams-windows-amd64
           path: target/release/teams.exe
 
+      - name: Build Windows Installer
+        shell: pwsh
+        run: |
+          $ver = if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $env:GITHUB_REF.Substring('refs/tags/v'.Length)
+          } else {
+            (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+          if (-not $iscc) {
+            $candidate = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+            if (Test-Path $candidate) { $iscc = $candidate }
+          }
+          if (-not $iscc) {
+            throw "Inno Setup compiler (ISCC.exe) not found."
+          }
+          & $iscc "/DAppVersion=$ver" packaging\windows\saparya-teams.iss
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: teams-windows-setup
+          path: dist/windows/Saparya-Teams-*-windows-amd64-setup.exe
+
   windows-arm:
     name: Windows ARM64
     runs-on: windows-11-arm
@@ -301,6 +324,12 @@ jobs:
           take dist/teams-windows-amd64/teams.exe "release/Saparya-Teams-$ver-windows-amd64.exe" "windows-amd64"
           take dist/teams-windows-arm64/teams.exe "release/Saparya-Teams-$ver-windows-arm64.exe" "windows-arm64"
           shopt -s nullglob
+          setup_exes=(dist/teams-windows-setup/*.exe)
+          if (( ${#setup_exes[@]} )); then
+            cp "${setup_exes[@]}" release/
+          else
+            missing+=("windows-setup")
+          fi
           packages=(dist/teams-linux-packages/*)
           if (( ${#packages[@]} )); then
             # deb, rpm, AppImage and its .zsync. The AppImage update information looks for that .zsync name.
